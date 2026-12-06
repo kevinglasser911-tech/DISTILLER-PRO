@@ -1,0 +1,9 @@
+{
+  "project": "DISTILLER PRO",
+  "board": "ESP32-C3",
+  "version": "29.0",
+  "channel": "stable",
+  "available": false,
+  "firmware": "",
+  "changelog": "Premium UI"
+}
