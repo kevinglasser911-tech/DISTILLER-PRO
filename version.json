@@ -3,7 +3,8 @@
   "board": "ESP32-C3",
   "version": "29.0",
   "channel": "stable",
-  "available": false,
-  "firmware": "",
-  "changelog": "Premium UI"
+  "available": true,
+  "firmware": "https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/v29.0/DISTILLER_Pro.ino.bin",
+  "sha256": "98b587324af2a62e90e184de1f6b53261009eb84b21f67e75c0a8855a44671ee",
+  "changelog": "Обновленный интерфейс, компактный режим, мониторинг, настраиваемые карточки и подробное руководство."
 }
