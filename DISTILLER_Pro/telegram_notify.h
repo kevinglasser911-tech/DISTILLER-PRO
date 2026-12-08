@@ -253,7 +253,7 @@ static void tgWorkerInit(){
   tgJobs=tgResults=nullptr;
  }
 }
-static void tgTask(){
+static void tgTask(bool allowStart=true){
  tgWants117.store(false);
  if(tgBotGeneration114!=tgGeneration){tgBotGeneration114=tgGeneration;tgBotOffset114=0;tgBotNext114=millis()+1000UL;tgBotCode114=0;tgBotErrors128=0;tgBotTls128=0;tgBotLastMs128=0;tgBotMaxMs128=0;tgBotLastOp128=TG_POLL114;tgFloodUntil114=0;tgBotActionAt114=0;tgPanelRetries125=0;tgRamRetry125=0;tgPending114=TgIncoming114{};}
  TgResult r;
@@ -289,6 +289,8 @@ static void tgTask(){
    }
   }
  }
+ // Always consume a finished worker, even while OTA reserves the network.
+ if(!allowStart){if(!tgBusy&&tgJobs&&tgResults){vQueueDelete(tgJobs);vQueueDelete(tgResults);tgJobs=tgResults=nullptr;}return;}
  if(!tgBusy&&(!tg.mode||tg.mode==2||(!tgCount&&!tgBotEnabled127()))&&tgJobs&&tgResults){vQueueDelete(tgJobs);vQueueDelete(tgResults);tgJobs=tgResults=nullptr;}
  if(!tg.mode){tgState="off";return;}
  if(tgBusy){if(tgActiveOp114==TG_NOTIFY114)tgState="sending";return;}

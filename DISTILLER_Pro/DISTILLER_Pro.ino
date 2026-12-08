@@ -22,6 +22,7 @@
 #include <memory>
 #include <utility>
 #include <esp_partition.h>
+#include <esp_ota_ops.h>
 #include <new>
 #include <math.h>
 #include <string.h>
@@ -45,7 +46,7 @@
 static uint32_t chipId32(){return (uint32_t)ESP.getEfuseMac();}
 static unsigned heapFragmentation(){uint32_t h=ESP.getFreeHeap();return h?100U-(uint32_t)((uint64_t)ESP.getMaxAllocHeap()*100U/h):0;}
 
-#define DISTILLER_FIRMWARE_VERSION "V1.1.18-C3"
+#define DISTILLER_FIRMWARE_VERSION "V1.1.21-C3"
 #define DISTILLER_DEVICE_MODEL "ESP32-C3 Super Mini"
 
 // ESP32-C3 Super Mini: explicit GPIO mapping; avoid boot straps 2/8/9.
@@ -402,14 +403,11 @@ bool processTimerRunning = false;
 // INT16_MIN означает отсутствие корректного измерения.
 struct HistoryPoint { uint32_t seconds; int16_t t1; int16_t t2; int16_t t3; };
 static const int16_t HISTORY_INVALID = INT16_MIN;
-static const uint16_t HISTORY_CAPACITY = 721; // 6 часов при шаге 30 секунд
+static const uint16_t HISTORY_CAPACITY = 121; // 60 минут при шаге 30 секунд
 static const uint32_t HISTORY_INTERVAL_MS = 30000UL; // без изменения опроса DS18B20
 HistoryPoint historyData[HISTORY_CAPACITY];
 uint16_t historyHead = 0, historyCount = 0;
-static const uint16_t LONG_HISTORY_CAPACITY=721;
-static HistoryPoint longHistory[LONG_HISTORY_CAPACITY];
-static uint16_t longHead=0,longCount=0;
-static uint8_t longSampleDivider=0;
+static_assert(sizeof(HistoryPoint)==12,"Unexpected history layout");
 static uint32_t historyClockOffset=0;
 static bool historyMounted=false,historyRestored=false,historyWriteFailed=false;
 static uint32_t historySeq=0,historySavedAt=0,historyLastAttempt=0,historyWriteMs=0;
@@ -471,7 +469,7 @@ unsigned long lastHistorySample = 0;
 float sessionMaxTemp[3] = {NAN,NAN,NAN};
 static uint32_t eventBoot=0, eventRevision=0;
 struct EventItem { uint32_t seconds, epoch, boot; char text[160]; uint8_t level; };
-static const uint8_t EVENT_CAPACITY = 100; // последние события, кольцевой буфер
+static const uint8_t EVENT_CAPACITY = 40; // последние события, кольцевой буфер
 EventItem eventData[EVENT_CAPACITY];
 uint8_t eventHead = 0, eventCount = 0;
 int8_t lastEventState1 = -1, lastEventState2 = -1;
@@ -2451,7 +2449,7 @@ static const float BATTERY_DIVIDER_BOTTOM_OHM = 27000.0f;
 static const float BATTERY_ADC_SCALE = 0.001f *
   ((BATTERY_DIVIDER_TOP_OHM + BATTERY_DIVIDER_BOTTOM_OHM) / BATTERY_DIVIDER_BOTTOM_OHM);
 static const uint32_t BATTERY_SAMPLE_INTERVAL_MS = 10000UL;
-static const uint16_t BATTERY_HISTORY_SIZE = 181; // 30 минут при шаге 10 секунд
+static const uint16_t BATTERY_HISTORY_SIZE = 31; // только 5-минутный тренд, без прогноза
 static uint16_t batteryHistory[BATTERY_HISTORY_SIZE]; // милливольты вместо float, -362 байта RAM
 static uint16_t batteryHistoryHead = 0, batteryHistoryCount = 0;
 static float batteryFilteredRaw = -1.0f;
@@ -2465,18 +2463,13 @@ static int8_t batteryPctDirection=0;
 static uint8_t batteryPctVotes=0;
 static bool batterySensorOk = false;
 static uint32_t batteryLastSampleMs = 0;
-static uint32_t batteryLastEstimateMs = 0;
 static uint8_t batteryChargeCandidate = 0;
 static uint32_t batteryLastChargeCheckMs = 0;
-static int32_t batteryRuntimeMinutes = -1;
 static uint32_t batterySampleSeq=0;
-static uint16_t batHour271[60]={},batDay271[144]={};
-static uint8_t batHourHead271=0,batHourCount271=0,batDayHead271=0,batDayCount271=0;
-static uint32_t batHourAt271=0,batDayAt271=0,batCalibrationAt271=0;
+static uint32_t batCalibrationAt271=0;
 static uint16_t batMin271=0,batMax271=0;
-static void recordBattery271(uint32_t now,uint16_t mv){if(mv){if(!batMin271||mv<batMin271)batMin271=mv;if(mv>batMax271)batMax271=mv;}if(!batHourCount271||now-batHourAt271>=60000UL){batHour271[batHourHead271]=mv;batHourHead271=(batHourHead271+1)%60;if(batHourCount271<60)++batHourCount271;batHourAt271=now;}if(!batDayCount271||now-batDayAt271>=600000UL){batDay271[batDayHead271]=mv;batDayHead271=(batDayHead271+1)%144;if(batDayCount271<144)++batDayCount271;batDayAt271=now;}}
-static void resetBatteryHistory271(){batHourHead271=batHourCount271=batDayHead271=batDayCount271=0;batMin271=batMax271=0;}
-static void appendBatteryHistory271(String& j,const uint16_t* buf,uint8_t cap,uint8_t head,uint8_t count){j+='[';for(uint8_t i=0;i<count;i++){if(i)j+=',';uint16_t mv=buf[(head+cap-count+i)%cap];if(mv)j+=String(mv);else j+=F("null");}j+=']';}
+static void recordBattery271(uint32_t now,uint16_t mv){(void)now;if(mv){if(!batMin271||mv<batMin271)batMin271=mv;if(mv>batMax271)batMax271=mv;}}
+static void resetBatteryHistory271(){batMin271=batMax271=0;}
 static bool batteryLowLatched=false;
 static bool batteryCriticalLatched=false;
 static uint8_t batteryCriticalSamples=0,batteryRecoverySamples=0;
@@ -2526,7 +2519,7 @@ static void tgPanelText114(uint8_t command,char* out,size_t cap){
 }
 static void clearBatteryTrend(){
   batteryHistoryHead=0;batteryHistoryCount=0;batteryChargeCandidate=0;batteryChargeState=0;
-  batteryRuntimeMinutes=-1;batteryLastChargeCheckMs=0;batteryLastEstimateMs=0;
+  batteryLastChargeCheckMs=0;
 }
 static void resetBatteryMeasurements(){
   batteryLowLatched=false;resetBatteryCritical();batteryFilterReady=false;batteryA0FaultCount=0;batteryA0Fault=false;clearBatteryTrend();batteryLastSampleMs=0;batteryTask();
@@ -2600,23 +2593,7 @@ void batteryTask() {
     else if(delta<=-0.020f)batteryChargeState=-1;
     else if(batteryChargeCandidate==0U)batteryChargeState=0;
   } else if(!batteryCfg.chargingDetection){batteryChargeState=0;batteryChargeCandidate=0;}
-  if (batteryChargeState != -1) batteryRuntimeMinutes = -1;
 
-  // Прогноз только по устойчивому тренду за 30 минут. При почти постоянном
-  // напряжении/меняющейся нагрузке прогноз скрывается, а не выдумывается.
-  if(batteryLastEstimateMs==0 || (uint32_t)(now-batteryLastEstimateMs)>=300000UL){
-    batteryLastEstimateMs=now;
-    batteryRuntimeMinutes=-1;
-    if(batteryHistoryCount>=BATTERY_HISTORY_SIZE && batteryChargeState==-1){
-      float oldV=batteryHistory[batteryHistoryHead] / 1000.0f; // самая старая точка кольца
-      float drop=oldV-batteryVoltage;
-      if(drop>=0.015f && batteryVoltage>batteryCfg.lowVoltage){
-        float voltsPerHour=drop/0.5f;
-        float hours=(batteryVoltage-batteryCfg.lowVoltage)/voltsPerHour;
-        if(isfinite(hours)&&hours>0.05f&&hours<=72.0f) batteryRuntimeMinutes=(int32_t)(hours*60.0f+0.5f);
-      }
-    }
-  }
 }
 
 bool updateTftBatteryLevel() {
@@ -2630,8 +2607,7 @@ bool updateTftBatteryLevel() {
   return changed;
 }
 
-String buildBatteryJson(bool history) {
-  String json; json.reserve(history?1700:480);
+static void appendBatteryJson119(String &json,bool history) {
   const char *state=!batterySensorOk?"Ошибка измерения GPIO0":
     batteryCritical()?"Критический заряд":
     batteryLow()?"Низкий заряд":
@@ -2646,13 +2622,17 @@ String buildBatteryJson(bool history) {
   json += F(",\"voltage\":"); if(batterySensorOk)json+=String(batteryVoltage,3);else json+=F("null");
   json += F(",\"percent\":"); json += String(batteryPercent);
   json += F(",\"chargeState\":"); json += String((int)batteryChargeState);
-  json += F(",\"runtimeMinutes\":"); if(batteryRuntimeMinutes>=0)json+=String(batteryRuntimeMinutes);else json+=F("null");
+  json += F(",\"runtimeMinutes\":null"); // compatibility
   json += F(",\"calibration\":"); json += String(batteryCfg.calibration,3);
   json += F(",\"lowVoltage\":"); json += String(batteryCfg.lowVoltage,2);
   json += F(",\"chargingDetection\":"); json += batteryCfg.chargingDetection?F("true"):F("false");
   json += F(",\"critical\":");json+=batteryCritical()?F("true"):F("false");
-  if(history){json+=F(",\"hour\":");appendBatteryHistory271(json,batHour271,60,batHourHead271,batHourCount271);json+=F(",\"day\":");appendBatteryHistory271(json,batDay271,144,batDayHead271,batDayCount271);json+=F(",\"minMv\":");json+=String(batMin271);json+=F(",\"maxMv\":");json+=String(batMax271);json+=F(",\"uptime\":");json+=String(millis()/1000UL);json+=F(",\"calibrationAge\":");if(batCalibrationAt271)json+=String((millis()-batCalibrationAt271)/1000UL);else json+=F("null");BatteryCalDate date={};EEPROM.get(BATTERY_CAL_DATE_ADDR,date);json+=F(",\"calibrationEpoch\":");if(date.magic==BATTERY_CAL_DATE_MAGIC&&date.epoch>1700000000UL&&date.epoch<4102444800UL)json+=String(date.epoch);else json+=F("null");}
+  if(history){json+=F(",\"minMv\":");json+=String(batMin271);json+=F(",\"maxMv\":");json+=String(batMax271);json+=F(",\"uptime\":");json+=String(millis()/1000UL);json+=F(",\"calibrationAge\":");if(batCalibrationAt271)json+=String((millis()-batCalibrationAt271)/1000UL);else json+=F("null");BatteryCalDate date={};EEPROM.get(BATTERY_CAL_DATE_ADDR,date);json+=F(",\"calibrationEpoch\":");if(date.magic==BATTERY_CAL_DATE_MAGIC&&date.epoch>1700000000UL&&date.epoch<4102444800UL)json+=String(date.epoch);else json+=F("null");}
   json += F(",\"state\":\""); json += state; json += F("\"}");
+}
+String buildBatteryJson(bool history) {
+  String json; json.reserve(history?640:480);
+  appendBatteryJson119(json,history);
   return json;
 }
 
@@ -2748,7 +2728,7 @@ String buildStatusJson() {
   json += F("\",\"stageRate\":"); json += String(stageRateCMin,2);
   // Аккумулятор в том же HTTP-запросе, что и температуры: меньше конкурирующих
   // соединений к однопоточному WebServer.
-  json += F(",\"battery\":"); json += buildBatteryJson(false);
+  json += F(",\"battery\":"); appendBatteryJson119(json,false);
   json += F("}");
   return json;
 }
@@ -2780,15 +2760,13 @@ void sampleWebTelemetry() {
   if (channelReadOk(0) && (!isfinite(sessionMaxTemp[0]) || temp1 > sessionMaxTemp[0])) sessionMaxTemp[0] = temp1;
   if (channelReadOk(1) && (!isfinite(sessionMaxTemp[1]) || temp2 > sessionMaxTemp[1])) sessionMaxTemp[1] = temp2;
   if (channelReadOk(2) && (!isfinite(sessionMaxTemp[2]) || temp3 > sessionMaxTemp[2])) sessionMaxTemp[2] = temp3;
-  if (now - lastHistorySample >= HISTORY_INTERVAL_MS) {
+  if (!onlineOtaWriting && !otaStarted && now - lastHistorySample >= HISTORY_INTERVAL_MS) {
     lastHistorySample = now;
     HistoryPoint &p = historyData[historyHead];
     p.seconds = historyClockSeconds();
     p.t1 = (channelReadOk(0) && !sensorLink112[0].stale && validTemperature(temp1)) ? (int16_t)lroundf(temp1 * 10.0f) : HISTORY_INVALID;
     p.t2 = (channelReadOk(1) && !sensorLink112[1].stale && validTemperature(temp2)) ? (int16_t)lroundf(temp2 * 10.0f) : HISTORY_INVALID;
     p.t3 = (channelReadOk(2) && !sensorLink112[2].stale && validTemperature(temp3)) ? (int16_t)lroundf(temp3 * 10.0f) : HISTORY_INVALID;
-    if(longSampleDivider++ % 4 == 0){longHistory[longHead]=p;longHead=(longHead+1)%LONG_HISTORY_CAPACITY;if(longCount<LONG_HISTORY_CAPACITY)++longCount;}
-    if(longSampleDivider==4)longSampleDivider=0;
     historyHead = (historyHead + 1) % HISTORY_CAPACITY;
     if (historyCount < HISTORY_CAPACITY) historyCount++;
   }
@@ -2874,14 +2852,13 @@ void sampleWebTelemetry() {
 
 void handleHistoryRequest() {
   uint16_t minutes = webServer.hasArg("minutes") ? (uint16_t)webServer.arg("minutes").toInt() : 60;
-  if (minutes != 5 && minutes != 20 && minutes != 60 && minutes != 180 && minutes != 360 && minutes != 720 && minutes != 1440) minutes = 60;
+  // Short requests remain supported for dashboard mini-graphs; maximum is 60 min.
+  if(minutes<1 || minutes>60) minutes=60;
   uint32_t historySampleMs=millis();
   uint32_t nowSeconds = historyClockSecondsAt(historySampleMs);
   uint32_t cutoff = nowSeconds > (uint32_t)minutes * 60UL ? nowSeconds - (uint32_t)minutes * 60UL : 0;
-  const bool wide=minutes>360;
-  const uint16_t cap=wide?LONG_HISTORY_CAPACITY:HISTORY_CAPACITY;
-  const uint16_t count=wide?longCount:historyCount;
-  uint16_t start=((wide?longHead:historyHead)+cap-count)%cap;
+  const uint16_t cap=HISTORY_CAPACITY,count=historyCount;
+  uint16_t start=(historyHead+cap-count)%cap;
 
   // Stream JSON in small chunks; avoid a large temporary String allocation.
   webServer.setContentLength(CONTENT_LENGTH_UNKNOWN);
@@ -2893,7 +2870,7 @@ void handleHistoryRequest() {
   bool first = true;
 
   for (uint16_t n = 0; n < count; ++n) {
-    HistoryPoint &point = (wide?longHistory:historyData)[(start + n) % cap];
+    HistoryPoint &point = historyData[(start + n) % cap];
     if (point.seconds < cutoff) continue;
     char t1[16], t2[16], t3[16], item[160];
     if (point.t1 != HISTORY_INVALID) dtostrf(point.t1 / 10.0f, 1, 1, t1); else strcpy(t1, "null");
@@ -3001,18 +2978,22 @@ static void appendSensorDiagnostics112(String &j,uint8_t c){
 }
 
 String buildDiagnosticsJson() {
+  // Snapshot before allocating the response; exclude its own temporary buffer.
+  const uint32_t diagHeap119=ESP.getFreeHeap(),diagBlock119=ESP.getMaxAllocHeap();
+  const esp_partition_t* appPart119=esp_ota_get_running_partition();
   String j; j.reserve(4700);
   j += F("{\"firmwareVersion\":\""); j += F(DISTILLER_FIRMWARE_VERSION);
   j += F("\",\"buildDate\":\""); j += F(__DATE__); j += F(" "); j += F(__TIME__);
   j += F("\",\"deviceModel\":\""); j += F(DISTILLER_DEVICE_MODEL); j += F("\",\"uptime\":"); j += String(millis()/1000UL);
-  j += F(",\"battery\":");j+=buildBatteryJson(false);
+  j += F(",\"battery\":");appendBatteryJson119(j,false);
   j += F(",\"haStatus\":");j+=String(haCurrentStatus());
   j += F(",\"telegramMode\":");j+=String(tg.mode);
   j += F(",\"telegramState\":\"");j+=jsonEscape(tgState);j+='"';
-  j += F(",\"heap\":"); j += String(ESP.getFreeHeap());
-  j += F(",\"maxFreeBlock\":"); j += String(ESP.getMaxAllocHeap());
-  j += F(",\"heapFragmentation\":"); j += String(heapFragmentation());
+  j += F(",\"heap\":"); j += String(diagHeap119);
+  j += F(",\"maxFreeBlock\":"); j += String(diagBlock119);
+  j += F(",\"heapFragmentation\":"); j += String(diagHeap119?100U-(uint32_t)((uint64_t)diagBlock119*100U/diagHeap119):0);
   j += F(",\"sketchFree\":"); j += String(ESP.getFreeSketchSpace());
+  j += F(",\"appCapacity119\":"); j += String(appPart119?appPart119->size:0);
   j += F(",\"chipId\":\""); j += String(chipId32(),HEX); j += '"';
   j += F(",\"cpuMHz\":"); j += String(ESP.getCpuFreqMHz());
   j += F(",\"wifiRssi\":"); j += (homeWifiConnectedNow() ? String(WiFi.RSSI()) : String(0));
@@ -3044,7 +3025,7 @@ String buildDiagnosticsJson() {
   j+=F(",\"eepromDirty119\":");j+=EEPROM.dirty()?F("true"):F("false");
   j+=F(",\"storageCode119\":");j+=String((int)storageLastCode119);
   j += F(",\"configEpoch\":"); j += String(configEpoch);
-  j += F(",\"longHistoryCount\":"); j += String(longCount);
+  j += F(",\"longHistoryCount\":0"); // legacy API field
   j += F(",\"historyMounted\":"); j += historyMounted?F("true"):F("false");
   const esp_partition_t* historyPart115=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_SPIFFS,"spiffs");
   j += F(",\"historyPartitionBytes\":");j+=String(historyPart115?historyPart115->size:0);
@@ -3544,9 +3525,9 @@ static void uiBegin282(){
   slot->bodyLen=!slot->cached?sizeof(DISTILLER_PRO_WEB_PAGE_GZIP):0;
   int n;
   if(slot->cached){
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.18\r\n\r\n",DISTILLER_WEB_ETAG);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.21\r\n\r\n",DISTILLER_WEB_ETAG);
   }else{
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.18\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.21\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
   }
   if(n<=0||size_t(n)>=sizeof(slot->header)){slot->client=WiFiClient();return;}
   slot->headerLen=size_t(n);slot->cursor.begin(millis());slot->active=true;
@@ -3751,7 +3732,7 @@ void startAccessPoint() {
     appearanceRoutes257();
     webServer.on("/api/update-interval",HTTP_POST,[](){snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/update-interval");if(!requireUiRequest())return;String v=webServer.arg("interval");if(v!="1000"&&v!="2000"&&v!="5000"&&v!="10000"){webServer.send(400,"application/json","{\"ok\":false}");return;}uint32_t failures=settingsWriteFailures;const uint16_t old=webUpdateIntervalMs;webUpdateIntervalMs=(uint16_t)v.toInt();saveApPrefs();if(settingsWriteFailures!=failures){webUpdateIntervalMs=old;saveApPrefs();storageReply118();return;}webServer.send(200,"application/json","{\"ok\":true}");});
     webServer.on("/api/status", HTTP_GET, []() { snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/status"); jsonStatus115(false); });
-    webServer.on("/api/battery", HTTP_GET, []() { snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/battery"); webServer.sendHeader("Cache-Control", "no-store"); webServer.send(200, "application/json; charset=utf-8", buildBatteryJson(true)); });
+    webServer.on("/api/battery", HTTP_GET, []() { if(onlineOtaBusy){jsonBusyReply115();return;} snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/battery"); webServer.sendHeader("Cache-Control", "no-store"); webServer.send(200, "application/json; charset=utf-8", buildBatteryJson(true)); });
     webServer.on("/api/battery", HTTP_POST, [](){snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/battery");handleBatteryPost();});
     webServer.on("/api/settings", HTTP_GET, []() { snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/settings"); webServer.sendHeader("Cache-Control", "no-store"); webServer.send(200, "application/json; charset=utf-8", buildSettingsJson()); });
     webServer.on("/api/display/hardware", HTTP_GET, [](){
@@ -3824,7 +3805,7 @@ void startAccessPoint() {
     });
     webServer.on("/api/dashboard", HTTP_GET, [](){ snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/dashboard"); handleDashboardPrefsGet(); });
     webServer.on("/api/dashboard", HTTP_POST, [](){ snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/dashboard"); handleDashboardPrefsPost(); });
-    webServer.on("/api/history", HTTP_GET, []() { snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/history"); webServer.sendHeader("Cache-Control", "no-store"); handleHistoryRequest(); });
+    webServer.on("/api/history", HTTP_GET, []() { if(onlineOtaBusy){jsonBusyReply115();return;} snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/history"); webServer.sendHeader("Cache-Control", "no-store"); handleHistoryRequest(); });
     webServer.on("/api/events/clear", HTTP_POST, [](){
       snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/events/clear");
       if(!requireUiRequest())return;
@@ -3840,9 +3821,9 @@ void startAccessPoint() {
       webServer.sendHeader("Cache-Control","no-store");
       webServer.send(200,"application/json",historyMounted?"{\"ok\":true,\"persistent\":true}":"{\"ok\":true,\"persistent\":false}");
     });
-    webServer.on("/api/events", HTTP_GET, []() { snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/events"); webServer.sendHeader("Cache-Control", "no-store"); handleEventsRequest(); });
-    webServer.on("/api/processes", HTTP_GET, []() { snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/processes"); webServer.sendHeader("Cache-Control", "no-store"); webServer.send(200, "application/json; charset=utf-8", buildProcessArchiveJson()); });
-    webServer.on("/api/diagnostics", HTTP_GET, []() { snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/diagnostics"); jsonStatus115(true); });
+    webServer.on("/api/events", HTTP_GET, []() { if(onlineOtaBusy){jsonBusyReply115();return;} snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/events"); webServer.sendHeader("Cache-Control", "no-store"); handleEventsRequest(); });
+    webServer.on("/api/processes", HTTP_GET, []() { if(onlineOtaBusy){jsonBusyReply115();return;} snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/processes"); webServer.sendHeader("Cache-Control", "no-store"); webServer.send(200, "application/json; charset=utf-8", buildProcessArchiveJson()); });
+    webServer.on("/api/diagnostics", HTTP_GET, []() { if(onlineOtaBusy){jsonBusyReply115();return;} snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/diagnostics"); jsonStatus115(true); });
     webServer.on("/api/sensors/rescan", HTTP_POST, []() { snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/sensors/rescan");
       if (!requireUiRequest()) return;
       // Обновление ROM-адресов произойдёт в loop() после измерения.
@@ -4042,7 +4023,7 @@ void setup() {
   const esp_reset_reason_t reset=esp_reset_reason();
   const bool crash=reset==ESP_RST_PANIC||reset==ESP_RST_INT_WDT||reset==ESP_RST_TASK_WDT||reset==ESP_RST_WDT;
   const uint32_t previousStage=(bootTraceMagic==BOOT_TRACE_MAGIC)?bootTraceStage:0;previousStage117=previousStage;resetCode117=(uint8_t)reset;recordBoot117(resetCode117,previousStage);
-  Serial.printf("DISTILLER PRO V1.1.18 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
+  Serial.printf("DISTILLER PRO V1.1.21 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
   bootStage(1,"AP only");
   const bool radioOnly=reset==ESP_RST_SW && radioTestRequest==RADIO_TEST_MAGIC;
   radioTestRequest=0;
@@ -4166,9 +4147,9 @@ void loop() {
   sectionStarted = millis();
   updateButton();
   updateSensors();
-  batteryTask();
+  if(!onlineOtaWriting&&!otaStarted)batteryTask();
   static uint32_t lastBatteryPageSample=0;
-  if(page==PAGE_BATTERY&&!screenBlanked&&lastBatteryPageSample!=batterySampleSeq){
+  if(!onlineOtaBusy&&page==PAGE_BATTERY&&!screenBlanked&&lastBatteryPageSample!=batterySampleSeq){
     lastBatteryPageSample=batterySampleSeq;MenuRenderScope _menuPaint;
     tft.fillRect(10,39,300,21,uiBg());char summary[64];batterySummary(summary,sizeof(summary));uiLabel(12,56,296,summary,uiText(),uiBg());
   }
@@ -4177,7 +4158,7 @@ void loop() {
 
   sectionStarted = millis();
   sampleWebTelemetry();
-  smartTick256();
+  if(!onlineOtaBusy)smartTick256();
   if(!onlineOtaBusy)haPause116.store(otaStarted||otaSeen||otaRebootAt);
   ram117.tick(millis(),ESP.getFreeHeap(),ESP.getMaxAllocHeap());
   haTick();
@@ -4191,7 +4172,7 @@ void loop() {
 
   sectionStarted = millis();
   menuRenderElapsedMs=0;measuringMenuRender=true;
-  handleMenu();
+  if(!onlineOtaBusy)handleMenu();
   measuringMenuRender=false;
   if (page != PAGE_MODE) updateProcessTimer();
   uint32_t currentMenuMs=(uint32_t)(millis()-sectionStarted);
@@ -4202,6 +4183,10 @@ void loop() {
   if(menuLogicMs>loopMaxMenuLogicMs)loopMaxMenuLogicMs=menuLogicMs;
 
   sectionStarted = millis();
+  static bool maintenanceDrawn121=false;
+  static char maintenanceLabel121[40]={};
+  if(!onlineOtaBusy){
+  if(maintenanceDrawn121){maintenanceDrawn121=false;maintenanceLabel121[0]=0;if(page==PAGE_MAIN&&!screenBlanked){drawMainStatus();drawMainTimer();}}
   if(!screenBlanked)flushDeferredPaint();
   const uint32_t idle=(uint32_t)(millis()-lastUiActivity);
   const uint32_t sleepMs=screenCfg.sleepCode?(uint32_t)displayIdleTimes[screenCfg.sleepCode]*1000UL:0;
@@ -4227,12 +4212,28 @@ void loop() {
   if(page==PAGE_MAIN && !screenBlanked && millis()-lastDisplay>=500UL){
     lastDisplay=millis();updateMainDisplay();drawMainTimer();
   }
+  }else {
+    if(!maintenanceDrawn121){maintenanceDrawn121=true;maintenanceLabel121[0]=0;if(screenBlanked||page!=PAGE_MAIN)menuGoMain();}
+    if(!screenBlanked&&page==PAGE_MAIN&&(!maintenanceLabel121[0]||millis()-lastDisplay>=2000UL)){
+      lastDisplay=millis();updateMainDisplay(); // Keep sensor alarms visible, no animations/menu.
+      char label[40];const uint32_t total=onlineTotal.load();
+      if(onlinePreparing118)snprintf(label,sizeof(label),"OTA: подготовка");
+      else if(!onlineInstall)snprintf(label,sizeof(label),"OTA: проверка GitHub");
+      else if(total)snprintf(label,sizeof(label),"OTA: %lu%%",(unsigned long)(100ULL*onlineBytes.load()/total));
+      else snprintf(label,sizeof(label),"OTA: загрузка");
+      if(strcmp(label,maintenanceLabel121)){
+        snprintf(maintenanceLabel121,sizeof(maintenanceLabel121),"%s",label);
+        if(tftHardwareActive113.model==1){tftSmall113.fillRect(0,110,160,18,uiBg());compactLabel113(3,123,154,label,uiAccent(),uiBg());}
+        else{tft.fillRect(0,202,320,38,uiBg());tft.drawFastHLine(10,203,300,uiBorder());uiLabel(12,226,296,label,uiAccent(),uiBg());}
+      }
+    }
+  }
   uint32_t currentDisplayMs=(uint32_t)(millis()-sectionStarted);
   trackSectionMax(loopMaxDisplayMs, sectionStarted);
 
   uint32_t tgStarted=millis();
   onlineTick();
-  if(!onlineOtaBusy&&!otaStarted&&!otaSeen&&!otaRebootAt)tgTask();else tgWants117.store(false);
+  tgTask(!onlineOtaBusy&&!otaStarted&&!otaSeen&&!otaRebootAt);
   loopPrevTelegramMs=millis()-tgStarted;
   uint32_t loopDuration=(uint32_t)(millis()-loopCurrentStart);
   if(loopDuration>loopMaxDurationMs)loopMaxDurationMs=loopDuration;

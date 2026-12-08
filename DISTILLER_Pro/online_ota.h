@@ -275,19 +275,19 @@ static void onlineRamMessage118(){snprintf(onlineMessage,sizeof(onlineMessage),"
 static bool onlineLaunch118(){onlinePreparing118=false;onlinePhase.store(0);onlineJobHeapStart115=ESP.getFreeHeap();onlineText(onlineMessage,sizeof(onlineMessage),onlineInstall?"Загрузка прошивки с GitHub…":"Проверка GitHub…");if(xTaskCreate(onlineWorker,"onlineOTA",10240,nullptr,1,nullptr)!=pdPASS){haPause116.store(false);onlineOtaBusy=false;onlineOtaWriting=false;onlineState="error";onlineText(onlineMessage,sizeof(onlineMessage),"Недостаточно RAM для задачи HTTPS");return false;}return true;}
 static bool onlineStart(bool install,bool allowNoSha=false,const OnlineRelease* selected=nullptr,bool allowRollback=false){
   if(!install&&onlineWaitLeft()){onlineText(onlineMessage,sizeof(onlineMessage),"GitHub временно ограничил запросы. Попробуйте позже");return false;}
-  if(onlineOtaBusy||otaStarted||otaSeen||(install&&!otaIdle())||(!install&&(wifiTrial||webWifiScanStarted||apPendingAction||otaRebootAt||cfg.processMode!=0||tgBusy))){onlineText(onlineMessage,sizeof(onlineMessage),"Контроллер занят. Дождитесь режима ожидания");return false;}
+  if(onlineOtaBusy||otaStarted||otaSeen||otaRebootAt){onlineText(onlineMessage,sizeof(onlineMessage),"Уже выполняется обновление");return false;}
+  if(cfg.processMode!=0){onlineText(onlineMessage,sizeof(onlineMessage),"Остановите процесс и выберите режим ожидания");return false;}
+  if(wifiTrial||webWifiScanStarted||apPendingAction){onlineText(onlineMessage,sizeof(onlineMessage),"Завершается настройка Wi-Fi. Повторите позже");return false;}
   if(WiFi.status()!=WL_CONNECTED){onlineText(onlineMessage,sizeof(onlineMessage),"Нет подключения ESP32 к домашнему Wi-Fi");return false;}
-  if(!onlineReadyRam118()&&!haWorkerHandle){onlineRamMessage118();return false;}
   if(install&&selected&&otaCompareVersion(selected->version,DISTILLER_FIRMWARE_VERSION)<0&&!allowRollback){onlineText(onlineMessage,sizeof(onlineMessage),"Подтвердите откат на предыдущую версию");return false;}
-  if(install&&(!selected||!selected->available||!otaPowerFresh()||!otaCapacity()||selected->size>otaCapacity())){onlineText(onlineMessage,sizeof(onlineMessage),"Релиз не подходит или не выполнены условия OTA (питание, размер, раздел)");return false;}
+  if(install&&(!selected||!selected->available||!otaCapacity()||selected->size>otaCapacity())){onlineText(onlineMessage,sizeof(onlineMessage),"Релиз не подходит или не выполнены условия OTA (размер, раздел)");return false;}
   if(install&&!selected->sha[0]&&!allowNoSha){onlineText(onlineMessage,sizeof(onlineMessage),"SHA-256 отсутствует: подтвердите установку без контрольной суммы");return false;}
   if(install&&!recoveryOnly&&(eepromBatch||(EEPROM.dirty()&&!persistEeprom()))){onlineText(onlineMessage,sizeof(onlineMessage),"Ошибка записи настроек во Flash. Обновление остановлено");return false;}
   if(time(nullptr)<1700000000)configTime(0,0,"pool.ntp.org","time.google.com","time.cloudflare.com");
   onlineClearResult(onlineResult);onlineJobHeapStart115=ESP.getFreeHeap();onlineJobHeapSample115=onlineJobBlockSample115=UINT32_MAX;onlineJobHost115[0]=onlineJobTrust115[0]=0;onlineJobTls115=onlineJobFlags115=onlineJobTlsEsp115=0;onlinePhase.store(0);onlineScanned.store(0);onlineHttpStatus=0;onlinePermanentError=false;onlineResponseHeaders.retry=onlineResponseHeaders.reset=0;onlineResponseHeaders.remaining=-1;if(install)onlineJobRelease=*selected;onlineInstall=install;onlineDone.store(false);onlineCancel.store(false);onlineBytes.store(0);onlineTotal.store(0);haPause116.store(true);onlineOtaBusy=true;onlineOtaWriting=install;
   onlineState=install?"downloading":"checking";
-  if(!onlineReadyRam118()&&haWorkerHandle){onlinePreparing118=true;onlinePrepareAt118=millis();haStop117.store(true);onlinePhase.store(3);onlineText(onlineMessage,sizeof(onlineMessage),"Освобождение памяти MQTT перед HTTPS…");return true;}
-  if(!onlineReadyRam118()){haPause116.store(false);onlineOtaBusy=false;onlineOtaWriting=false;onlineState="error";onlineRamMessage118();return false;}
-  return onlineLaunch118();
+  onlinePreparing118=true;onlinePrepareAt118=millis();if(haWorkerHandle)haStop117.store(true);onlinePhase.store(3);
+  onlineText(onlineMessage,sizeof(onlineMessage),"Режим обслуживания: освобождение RAM и завершение сетевых запросов…");return true;
 }
 static void onlineSetRepo(const char* repo){snprintf(onlineRepo,sizeof(onlineRepo),"%s",repo);snprintf(onlineReleaseUrl,sizeof(onlineReleaseUrl),"https://api.github.com/repos/%s/releases?per_page=8",onlineRepo);snprintf(onlineAssetPrefix,sizeof(onlineAssetPrefix),"https://github.com/%s/releases/download/",onlineRepo);}
 static void onlineInit(){if(onlineInitialized)return;onlineInitialized=true;Preferences p;if(p.begin("dp30-online",true)){onlineRateEpoch=p.getUInt("rateUntil",0);String saved=p.getString("repo",onlineDefaultRepo);char repo[onlineRepoCapacity];if(onlineNormalizeRepo(saved.c_str(),repo,sizeof(repo)))onlineSetRepo(repo);p.end();}onlineNext=millis()+5000UL;
@@ -298,12 +298,12 @@ static void onlineTick(){
   if(onlineRateNeedsClock&&time(nullptr)>1700000000){onlineRateNeedsClock=false;uint32_t epoch=(uint32_t)time(nullptr);uint32_t seconds=onlineRateEpoch>epoch?onlineRateEpoch-epoch:0;if(seconds>86400UL)seconds=86400UL;onlineManualNext=seconds?millis()+seconds*1000UL:0;onlineNext=seconds?onlineManualNext:millis();onlineRateLimited=seconds!=0;}
   if(onlineManualNext&&!onlineWaitLeft()){onlineManualNext=0;onlineRateLimited=false;}
   if(onlineOtaBusy){
-    if(cfg.processMode!=0||wifiTrial||webWifiScanStarted||WiFi.status()!=WL_CONNECTED||(onlineInstall&&!otaPowerOk()))onlineCancel.store(true);
+    if(cfg.processMode!=0||wifiTrial||webWifiScanStarted||apPendingAction||WiFi.status()!=WL_CONNECTED)onlineCancel.store(true);
     if(onlinePreparing118){
-      if(!onlineCancel.load()&&!haWorkerHandle&&onlineReadyRam118()){if(!onlineLaunch118())onlineNext=millis()+60000UL;return;}
-      if(!onlineCancel.load()&&millis()-onlinePrepareAt118<25000UL)return;
+      if(!onlineCancel.load()&&!tgBusy&&!haWorkerHandle&&!tgJobs&&!tgResults&&network117.owner()==NET_NONE117&&onlineReadyRam118()){if(!onlineLaunch118())onlineNext=millis()+60000UL;return;}
+      if(!onlineCancel.load()&&millis()-onlinePrepareAt118<60000UL)return;
       onlinePreparing118=false;onlinePhase.store(0);onlineOtaBusy=false;onlineOtaWriting=false;haPause116.store(false);onlineState="error";onlineNext=millis()+60000UL;
-      if(onlineCancel.load())onlineText(onlineMessage,sizeof(onlineMessage),"Подготовка OTA отменена: изменились условия");else onlineRamMessage118();return;
+      if(onlineCancel.load())onlineText(onlineMessage,sizeof(onlineMessage),"Подготовка OTA отменена: изменились условия");else if(tgBusy||haWorkerHandle)onlineText(onlineMessage,sizeof(onlineMessage),"Сетевой запрос не завершился. Повторите OTA");else onlineRamMessage118();return;
     }
     if(!onlineDone.load())return;
     onlineOtaBusy=false;onlineOtaWriting=false;haPause116.store(false);
@@ -312,7 +312,7 @@ static void onlineTick(){
     onlineLastHeapStart115=onlineJobHeapStart115;onlineLastHeapSample115=onlineJobHeapSample115==UINT32_MAX?0:onlineJobHeapSample115;onlineLastBlockSample115=onlineJobBlockSample115==UINT32_MAX?0:onlineJobBlockSample115;
     bool ok=onlineResult.ok&&!onlineCancel.load();
     if(onlineInstall){
-      if(ok&&otaIdle()&&otaPowerFresh()&&onlineResult.partition&&esp_ota_set_boot_partition(onlineResult.partition)==ESP_OK){onlineState="rebooting";onlineText(onlineMessage,sizeof(onlineMessage),onlineJobRelease.sha[0]?"Проверено SHA-256. Перезапуск":"Образ принят без SHA-256 GitHub. Перезапуск");char event[112];snprintf(event,sizeof(event),"OTA: %s → %s%s",DISTILLER_FIRMWARE_VERSION,onlineJobRelease.version,onlineJobRelease.sha[0]?"":" (без SHA-256 GitHub)");addWebEvent(event,onlineJobRelease.sha[0]?0:1);haPause116.store(true);otaRebootAt=millis()+1500UL;return;}
+      if(ok&&otaIdle()&&onlineResult.partition&&esp_ota_set_boot_partition(onlineResult.partition)==ESP_OK){onlineState="rebooting";onlineText(onlineMessage,sizeof(onlineMessage),onlineJobRelease.sha[0]?"Проверено SHA-256. Перезапуск":"Образ принят без SHA-256 GitHub. Перезапуск");char event[112];snprintf(event,sizeof(event),"OTA: %s → %s%s",DISTILLER_FIRMWARE_VERSION,onlineJobRelease.version,onlineJobRelease.sha[0]?"":" (без SHA-256 GitHub)");addWebEvent(event,onlineJobRelease.sha[0]?0:1);haPause116.store(true);otaRebootAt=millis()+1500UL;return;}
       onlineState="error";onlineText(onlineMessage,sizeof(onlineMessage),ok?"Условия OTA изменились. Установка отменена":onlineCancel.load()?"Операция отменена":onlineResult.message);addWebEvent("OTA: интернет-обновление не установлено",1);
     }else{
       onlineLastCheckMs=millis();onlineLastHttpCode=onlineHttpStatus;
@@ -340,7 +340,7 @@ static void onlineTick(){
   static uint32_t lastRateNtp=0;
   if(connected&&onlineRateNeedsClock&&(!lastRateNtp||millis()-lastRateNtp>=60000UL)){lastRateNtp=millis();configTime(0,0,"pool.ntp.org","time.google.com","time.cloudflare.com");}
   wasConnected=connected;
-  if(connected&&!ram117.limited&&!onlineOtaBusy&&!onlineWaitLeft()&&strcmp(onlineState,"rebooting")!=0&&(int32_t)(millis()-onlineNext)>=0){if(!onlineStart(false)){onlineState="error";onlineNext=millis()+60000UL;}}
+  // V1.1.21: checking GitHub is manual, no recurring maintenance interruptions.
 }
 static void onlineSend(int code=200){
   if(!jsonCanQueue115()){jsonBusyReply115();return;}
@@ -350,7 +350,7 @@ static void onlineSend(int code=200){
   const OnlineAsset* shown=activeInstall?&onlineJobRelease:latest;
   size_t capacity=otaCapacity();const OnlineRelease* newer=nullptr;
   for(unsigned i=0;i<onlineCatalog.count;i++){const auto& r=onlineCatalog.items[i];if(!onlineCatalogStale&&otaCompareVersion(r.version,DISTILLER_FIRMWARE_VERSION)>0){newer=&r;break;}}
-  const bool summary=webServer.arg("summary")=="1";const String noteTag=summary?String():webServer.arg("notes");size_t reserve=1536+onlineCatalog.count*380;
+  const bool summary=onlineOtaBusy||webServer.arg("summary")=="1";const String noteTag=summary?String():webServer.arg("notes");size_t reserve=1536+onlineCatalog.count*380;
   if(!summary)for(unsigned i=0;i<onlineCatalog.count;i++)if(noteTag==onlineCatalog.items[i].tag&&onlineCatalog.items[i].notes)reserve+=strlen(onlineCatalog.items[i].notes.get())+64;
   String j;j.reserve(reserve);j="{\"state\":\"";j+=onlineState;j+="\",\"message\":\"";j+=jsonEscape(onlineMessage);j+="\",\"repo\":\"";j+=onlineRepo;j+="\",\"installed\":\"";j+=DISTILLER_FIRMWARE_VERSION;j+="\",\"version\":\"";if(shown)j+=shown->version;j+="\",\"latestVersion\":\"";if(latest)j+=latest->version;j+="\",\"available\":";j+=newer?"true":"false";j+=",\"noticeVersion\":\"";if(newer)j+=newer->version;j+="\",\"noticeFits\":";j+=(newer&&capacity&&newer->size<=capacity)?"true":"false";j+=",\"capacity\":";j+=String(capacity);j+=",\"autoRollbackSupported\":";j+=otaAutoRollbackSupported116()?"true":"false";j+=",\"lastHttp\":";j+=String(onlineLastHttpCode);j+=",\"lastJobHttp\":";j+=String(onlineLastJobHttp115);j+=",\"lastOperation\":\"";j+=onlineLastOperation115;j+="\",\"lastHost\":\"";j+=onlineLastHost115;j+="\",\"trustStore\":\"";j+=onlineLastTrust115;j+="\",\"tlsCode\":";j+=String(onlineLastTls115);j+=",\"tlsFlags\":";j+=String(onlineLastFlags115);j+=",\"tlsEsp\":";j+=String(onlineLastTlsEsp115);j+=",\"jobHeapStart\":";j+=String(onlineLastHeapStart115);j+=",\"jobHeapSampleMin\":";j+=String(onlineLastHeapSample115);j+=",\"jobBlockSampleMin\":";j+=String(onlineLastBlockSample115);j+=",\"lastCheckAgeSec\":";if(onlineLastCheckMs)j+=String((millis()-onlineLastCheckMs)/1000UL);else j+="null";j+=",\"clockSynced\":";j+=time(nullptr)>1700000000?"true":"false";j+=",\"freeHeap\":";j+=String(ESP.getFreeHeap());j+=",\"maxAlloc\":";j+=String(ESP.getMaxAllocHeap());j+=",\"busy\":";j+=onlineOtaBusy?"true":"false";j+=",\"skipReason\":\"";j+=jsonEscape(onlineCatalog.skipReason);j+="\",\"fallbackReason118\":\"";j+=jsonEscape(onlineCatalog.fallbackReason);j+="\"";j+=",\"bytes\":";j+=String(onlineBytes.load());j+=",\"total\":";j+=String(onlineTotal.load());j+=",\"bootId\":";j+=String(eventBoot);j+=",\"partial\":";j+=onlineCatalog.partial?"true":"false";j+=",\"limited\":";j+=onlineCatalog.limited?"true":"false";j+=",\"stale\":";j+=onlineCatalogStale?"true":"false";j+=",\"scanned\":";j+=String(onlineOtaBusy&&!onlineInstall?onlineScanned.load():onlineCatalog.scanned);j+=",\"skipped\":";j+=String(onlineCatalog.skipped);j+=",\"phase\":";j+=String(onlinePhase.load());j+=",\"retrySeconds\":";j+=String((onlineWaitLeft()+999UL)/1000UL);j+=",\"rateLimited\":";j+=(onlineRateLimited&&onlineWaitLeft())?"true":"false";j+=",\"summary\":";j+=summary?"true":"false";j+=",\"notesTag\":\"";if(!summary)j+=jsonEscape(noteTag.c_str());j+="\",\"releases\":[";
   for(unsigned i=0;i<onlineCatalog.count;i++){const auto& r=onlineCatalog.items[i];if(i)j+=',';j+="{\"tag\":\"";j+=r.tag;j+="\",\"version\":\"";j+=r.version;j+="\",\"prerelease\":";j+=r.prerelease?"true":"false";j+=",\"notes\":\"";if(!summary&&noteTag==r.tag&&r.notes)j+=jsonEscape(r.notes.get());j+="\",\"notesTruncated\":";j+=r.notesTruncated?"true":"false";j+=",\"order\":";j+=String(otaCompareVersion(r.version,DISTILLER_FIRMWARE_VERSION));j+=",\"shaAvailable\":";j+=r.sha[0]?"true":"false";j+=",\"sha\":\"";j+=r.sha;j+="\",\"size\":";j+=String(r.size);j+=",\"fits\":";j+=(capacity&&r.size<=capacity)?"true":"false";j+='}';}
@@ -358,7 +358,13 @@ static void onlineSend(int code=200){
 }
 static void onlineRoutes(){
   webServer.on("/api/ota/online",HTTP_GET,[](){snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/ota/online");onlineInit();onlineSend();});
-  webServer.on("/api/ota/online",HTTP_POST,[](){snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/ota/online");if(!requireUiRequest())return;if(!jsonCanQueue115()){jsonBusyReply115();return;}onlineInit();String action=webServer.arg("action");
+  webServer.on("/api/ota/online",HTTP_POST,[](){snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/ota/online");// Cancellation is allowed only during preparation or catalog read, never after install launch.
+    if(webServer.arg("action")=="cancel"){
+      if(!sameOrigin117()||webServer.header("X-Requested-With")!="MoonshineMonitor"){webServer.send(403,"application/json","{\"ok\":false}");return;}
+      if(!onlineOtaBusy||(!onlinePreparing118&&onlineInstall)){onlineSend(409);return;}
+      onlineCancel.store(true);onlineText(onlineMessage,sizeof(onlineMessage),"Отмена операции…");onlineSend();return;
+    }
+    if(!requireUiRequest())return;if(!jsonCanQueue115()){jsonBusyReply115();return;}onlineInit();String action=webServer.arg("action");
     if(action=="repo"){
       if(onlineOtaBusy||otaStarted||otaRebootAt||strcmp(onlineState,"rebooting")==0){onlineSend(409);return;}
       String value=webServer.arg("repo");value.trim();char repo[onlineRepoCapacity];

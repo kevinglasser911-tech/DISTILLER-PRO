@@ -12,7 +12,7 @@ with sync_playwright() as pw:
  for w in [390,1280]:
   p=b.new_page(viewport={'width':w,'height':844},has_touch=w==390,is_mobile=w==390,accept_downloads=True);p.set_default_timeout(6000);errs=[];p.on('pageerror',lambda e:errs.append(str(e)));p.set_content(html.replace('<head>','<head><script>'+mock+'</script>',1));p.wait_for_function("typeof saveFullBackup==='function'");
   with p.expect_download(timeout=6000) as dl:p.evaluate('saveFullBackup()')
-  data=json.loads(dl.value.path().read_text());assert data['schema']=='full255' and data['device']=='1234abcd' and data['extra']=='abcdef12' and data['firmwareVersion']=='V1.1.18-C3'
+  data=json.loads(dl.value.path().read_text());assert data['schema']=='full255' and data['device']=='1234abcd' and data['extra']=='abcdef12' and data['firmwareVersion']=='V1.1.21-C3'
   p.evaluate('(d)=>stageBackup281(d,"test")',data);assert p.evaluate('restorePosts.at(-1).extra')=='abcdef12'
   old={k:v for k,v in data.items() if k!='extra'};p.evaluate('(d)=>stageBackup281(d,"old")',old);assert p.evaluate('!Object.hasOwn(restorePosts.at(-1),"extra")')
   # Real click in browser, not a synthetic dispatch or direct call to play().

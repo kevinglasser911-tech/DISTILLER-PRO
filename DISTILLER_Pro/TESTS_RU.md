@@ -1,3 +1,31 @@
+# V1.1.21 — выполненные проверки
+
+- PASS: test_v121_migrate.py — фактические функции чтения/записи контрольных копий с мок LittleFS: старые/новые CRC, кольцевые буферы, последние записи, смещения архивов, повреждённая копия, откат на предыдущую валидную копию.
+- PASS: test_v121_ota_prepare.py — фактическая ветка подготовки OTA: ожидание Telegram/MQTT, освобождение очередей, сетевой lease, исходные пороги RAM, отмена, тайм-аут, отказ создания задачи (моки).
+- PASS: test_v121_maintenance.py — фиксированные 60 минут, удаление графиков батареи, планировщик OTA, возобновление фоновых запросов, доступность отмены до записи (320/390/1280 px).
+- PASS: check_web_versions.py и node --check; GZIP соответствует HTML.
+- PASS: test_rc2_storage.py, test_v119_eeprom.py, test_v119_storage.py, test_v116_native.py, test_v117_native.py, test_v104_battery.py, test_v105_checkpoint.py, test_stable_network.py, test_wifi_trial.py, test_ui_stream282.py, test_stable_release.py, test_v115_stability.py, test_release_catalog.py, test_v112_sensors.py, test_v113_tft_hardware.py, test_ota_guard.py, test_ha_payload.py, test_telegram_bot114.py, test_tg_time128.py.
+- PASS: test_v120_alarm.py, test_stable_ota.py, test_v116_web.py, test_v119_diagnostics.py, test_stable_backup.py, test_dashboard_release.py, test_v112_sensor_ui.py, test_v113_web.py, test_v118_web.py, test_rc2_storage_web.py, test_telegram.py, test_simple_ui121.py.
+- Проверки не являются компиляцией для ESP32-C3. Нет Arduino CLI/toolchain; BIN не создан. Не публикуйте релиз до успешной сборки и проверки на контроллере.
+
+# V1.1.20 — OTA Priority & Clean UI
+
+- PASS: test_ota_guard.py, test_stable_network.py, test_telegram_bot114.py, test_v117_native.py, test_v119_eeprom.py, test_v119_storage.py.
+- PASS: test_stable_ota.py, test_telegram.py, test_simple_ui121.py (имитация API, 320/390/1280 px).
+- PASS: test_v119_diagnostics.py — ручная диагностика, отсутствие фоновых опросов, отчёт, прирост ошибок.
+- PASS: test_v120_alarm.py — подтверждение внутри строки, сохранение сообщения, новая авария, восстановление и устаревшие данные (320/390/1280 px).
+- Полная Arduino-компиляция и тесты на физической ESP32-C3 не проводились; BIN не входит в архив. Ускорение Telegram, расход RAM и OTA на устройстве не измерены.
+
+# V1.1.19 — проверки
+
+- PASS: check_web_versions.py (GZIP, SHA-256, версия).
+- PASS: test_telegram_bot114.py, test_tg_time128.py, test_telegram.py (нативные и браузерные тесты, 320/390/1280 px).
+- PASS: test_v117_native.py, test_v119_eeprom.py, test_v112_sensors.py, test_ota_guard.py, test_stable_network.py, test_v119_storage.py, test_ui_stream282.py.
+- PASS: test_v118_web.py (до последнего упрощения расположения сводки; 320/390/760/1280 px), test_v116_web.py, test_stable_ota.py.
+- PASS: test_v119_diagnostics.py на окончательной HTML-версии (имитация API, обновление, раздел приложения, дельта ошибок, сброс, экспорт).
+- Сравнение исходников: модули Telegram, датчиков, OTA, EEPROM, сетевой политики побайтно прежние; тело формирования JSON аккумулятора совпадает с V1.1.18.
+- Полная компиляция Arduino ESP32 и аппаратные испытания не проводились: toolchain отсутствует. Файл BIN в архиве отсутствует. Устанавливать только после успешной сборки и проверки размера.
+
 # V1.1.18 — проверка Telegram Fast Response
 
 - PASS: test_telegram_bot114.py — реальные функции парсера, планировщика и построителя запросов в нативных моках: опрос 2 с, независимые паузы, приоритет аварии, подтверждение и обновление, повтор редактирования, 429, RAM, старые поколения и размер EEPROM.

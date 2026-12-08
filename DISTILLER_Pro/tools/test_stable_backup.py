@@ -40,7 +40,7 @@ with sync_playwright() as pw:
   assert page.locator('#backupUnified #fullBackupSave,#backupUnified #fullBackupLoad').count()==2
   assert page.locator('#checkpointRefresh,#otaBackup').count()==0
   with page.expect_download() as dl:page.locator('#fullBackupSave').click()
-  data=json.loads(dl.value.path().read_text());assert data['schema']=='full255' and data['device']=='1234abcd' and data['firmwareVersion']=='V1.1.18-C3' and data['extra']=='1234abcd' and dl.value.suggested_filename=='DISTILLER-PRO-settings.json'
+  data=json.loads(dl.value.path().read_text());assert data['schema']=='full255' and data['device']=='1234abcd' and data['firmwareVersion']=='V1.1.21-C3' and data['extra']=='1234abcd' and dl.value.suggested_filename=='DISTILLER-PRO-settings.json'
   def file(d):return {'name':'old.json','mimeType':'application/json','buffer':json.dumps(d).encode()}
   page.locator('#fullBackupFile').set_input_files(file({'schema':'bad'}));assert page.evaluate('restoreWrites.length')==0
   page.evaluate('corrupt=true');page.locator('#fullBackupFile').set_input_files(file(data));page.wait_for_function("document.getElementById('fullBackupNotice').textContent.includes('контрольная сумма')");assert not page.locator('#backupRestorePanel').is_visible()

@@ -23,11 +23,11 @@ with sync_playwright() as pw:
    p.wait_for_function('(key)=>document.getElementById(key).classList.contains("active")',arg=key)
    p.wait_for_function('apiPending===0')
    assert p.evaluate('document.documentElement.scrollWidth')<=w+1,(w,key,p.evaluate('document.documentElement.scrollWidth'))
-  assert p.locator('.nav button:visible').count()==(4 if w<=760 else 8)
+  assert p.locator('.nav button:visible').count()==(4 if w<=760 else 7)
   assert p.locator('#cards .card').count()==3
-  for key in ['calculator','manual','archive','diagnostics','events','history','settings','dashboard']:nav(key)
+  for key in ['calculator','manual','archive','events','history','settings','dashboard']:nav(key)
   nav('settings');p.locator('.settings-search').fill('калибровка напряжения');assert p.locator('.setting-row').filter(has_text='Аккумулятор').count()==1;p.locator('.settings-search').fill('');
-  for i in range(17):
+  for i in range(18):
    p.evaluate('(i)=>showSetting(i)',i);p.wait_for_function('apiPending===0');assert p.evaluate('document.documentElement.scrollWidth')<=w+1,(w,i,p.evaluate('document.documentElement.scrollWidth'))
   p.evaluate('showSetting(-1)');p.locator('.settings-search').fill('аккумулятор');pin=p.locator('.setting-pin29').filter(has_text='Аккумулятор').locator('.setting-favorite');pin.first.click();assert pin.first.get_attribute('aria-pressed')=='true';p.locator('.settings-search').fill('');assert p.locator('.settings-flat h3').filter(has_text='Избранное').count()==1
   p.evaluate('showSetting(0)');p.wait_for_function('apiPending===0');
@@ -40,9 +40,9 @@ with sync_playwright() as pw:
   assert p.evaluate('dashboardDirty') and p.evaluate('typeof mockDashboard=== "undefined"');p.locator('#saveDashboardLayout').click();p.wait_for_function('!dashboardDirty&&typeof mockDashboard!=="undefined"');assert p.evaluate('mockDashboard.order')==[order[1],order[0],*order[2:]]
   nav('events');p.wait_for_function('eventCache.length===3');assert p.locator('#eventList .event').count()==3;assert p.locator('#eventFilter,#eventGroup118,#eventSearch283,#eventExportFiltered118,#eventsExport,#eventsCsv29').count()==0;assert p.locator('#eventsClear').is_visible();assert p.locator('#eventUtilities .utility-link').is_visible()
   nav('history');p.wait_for_function('historyCache.length===18');assert p.locator('#chartEvents118,#chartLoadEvents118,#chartMarks118,#exportCsv,#chartPng').count()==0;p.locator('#chartOptions121 summary').click();p.locator('#chartThreshold118').check();assert p.evaluate('historyPlot.max>=90');p.locator('#zoomIn').click();assert p.evaluate('chartZoom')==2;p.locator('#zoomReset').click()
-  nav('diagnostics');p.wait_for_function('diagnosticsLoaded');assert 'Просадка питания' in p.locator('#smart118').inner_text();p.locator('#bootDetails118 summary').click();assert p.locator('#bootHistory118>div').count()==2
+  p.evaluate('openSetting271(17)');p.locator('#diagAdvanced120 > summary').click();p.locator('#diagRefresh119').click();p.wait_for_function('diagnosticsLoaded');assert 'Просадка питания' in p.locator('#smart118').inner_text();p.locator('#bootDetails118 summary').click();assert p.locator('#bootHistory118>div').count()==2
   with p.expect_download() as dl:p.locator('#diagExport').click()
   report=json.loads(dl.value.path().read_text());assert 'password' not in report and 'address' not in report['sensor1'] and report['sensor1']['temperature']==24
   nav('settings');p.evaluate('showSetting(9)');p.wait_for_function('!onlineRequest&&onlineData!==null');assert p.locator('.dp118-release,#otaStage118,#onlineDiag113').count()==0;assert p.locator('#onlineReleaseSelect').is_visible();assert p.locator('#onlineCheck').inner_text()=='Проверить обновления';assert p.locator('#onlineCheck').is_enabled();assert p.locator('#checkpointLoad,#otaRestoreLink').count()==0;assert not errs,(w,errs)
-  print('PASS',w,'8 pages, 17 settings, 8 themes, search/favorites, drag/save, complete event list, simplified graph, SMART export and simple OTA',flush=True);p.close()
+  print('PASS',w,'7 pages, 18 settings, 8 themes, search/favorites, drag/save, complete event list, simplified graph, SMART export and simple OTA',flush=True);p.close()
  b.close()

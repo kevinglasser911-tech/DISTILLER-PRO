@@ -11,7 +11,7 @@ with sync_playwright() as p:
   page.locator('[data-page=settings]').click();page.wait_for_timeout(120)
   assert page.locator('.setting-row[data-category]').count()==page.evaluate('categories.length');assert not page.locator('.battery-hero').is_visible();assert page.locator('#settingsUtilities').count()==0
   over=[]
-  for i in range(17):
+  for i in range(18):
    page.evaluate('(i)=>showSetting(i)',i);page.wait_for_timeout(40)
    assert page.locator('.battery-hero').is_visible()==(i==16)
    sw=page.evaluate('document.documentElement.scrollWidth');
@@ -32,8 +32,8 @@ with sync_playwright() as p:
   if w==390: page.screenshot(path='/tmp/dp256-history.png')
   page.locator('[data-page=events]').click();page.wait_for_timeout(150);assert page.locator('#eventList .event').count()==3;assert page.locator('#eventFilter').count()==0;assert 'Предыдущая сессия' in page.locator('#eventList').inner_text();assert page.locator('#eventsExport').count()==0;assert page.locator('#eventsClear').is_visible();assert page.evaluate('document.documentElement.scrollWidth')<=w+1
   if w==390: page.screenshot(path='/tmp/dp256-events.png')
-  assert page.locator('.nav button:visible').count()==(4 if w<=760 else 8);page.locator('[data-page=settings]').click();page.locator('.settings-back:visible').count() and page.locator('.settings-back').click()
-  (page.locator('#mobileMenuOpen').click() or page.locator('[data-menu-page=diagnostics]').click()) if w<=760 else page.locator('.nav [data-page=diagnostics]').click();page.wait_for_timeout(100);assert page.locator('#rescanSensors').count()==0
+  assert page.locator('.nav button:visible').count()==(4 if w<=760 else 7);page.locator('[data-page=settings]').click();page.locator('.settings-back:visible').count() and page.locator('.settings-back').click()
+  page.evaluate('openSetting271(17)');page.wait_for_timeout(100);assert page.locator('#rescanSensors').count()==0
   if w<=760:
    for key in ['calculator','manual']:
     page.locator('#mobileMenuOpen').click();assert page.locator('#mobileMenu').is_visible();assert page.locator('#mobileMenuLinks button').count()>=2;page.locator('[data-menu-page='+key+']').click();assert page.locator('#'+key).is_visible();assert not page.locator('#mobileMenu').is_visible()
@@ -41,6 +41,6 @@ with sync_playwright() as p:
    for key in ['calculator','manual']:
     page.locator('.nav [data-page='+key+']').click();assert page.locator('#'+key).is_visible()
   assert not over and not errors,(w,over,errors)
-  print('PASS',w,'settings 17, MQTT missing host/save/retry/auth, zoom, events, diagnostics')
+  print('PASS',w,'settings 18, MQTT missing host/save/retry/auth, zoom, events, diagnostics')
   page.close()
  b.close()

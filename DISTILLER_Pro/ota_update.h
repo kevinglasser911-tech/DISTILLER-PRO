@@ -68,7 +68,6 @@ static void otaUpload(){
     otaSeen=true;otaComplete=false;otaWritten=0;otaExpected=0;otaHeaderUsed=0;otaScan=OtaMarkerScan{};otaOlderAllowed=webServer.header("X-OTA-Older")=="1";
     if(!otaRequestOk()){otaFail(403,"Откройте штатную веб-панель для обновления");return;}
     if(!otaIdle()){otaFail(409,"Остановите процесс и дождитесь завершения сетевых операций");return;}
-    if(!otaPowerFresh()){otaFail(409,"Недостаточное или неизвестное питание. Зарядите аккумулятор");return;}
     if(recoveryOnly && digitalRead(ENC_KEY_PIN)!=LOW){otaFail(403,"В аварийном режиме удерживайте кнопку энкодера при начале загрузки");return;}
     size_t cap=otaCapacity();
     if(!cap){otaFail(409,"Нет раздела OTA. Прошейте через USB с Minimal SPIFFS");return;}
@@ -108,7 +107,7 @@ static void otaRoutes(){
   });
   webServer.on("/api/ota",HTTP_POST,[](){ snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/ota");
     if(!otaRequestOk())otaFail(403,"Откройте штатную веб-панель для обновления");
-    else if(otaStarted && otaComplete && otaIdle() && otaPowerFresh()){
+    else if(otaStarted && otaComplete && otaIdle()){
       if(Update.end(false)){addWebEvent("OTA: прошивка записана, перезапуск",0);otaStarted=false;otaHttpCode=200;otaMessage="Обновление записано. Перезагрузка";otaRebootAt=millis()+1200UL;}
       else otaFail(500,"Образ отклонён или ошибка проверки Flash");
     }else if(otaStarted)otaFail(409,"Загрузка не завершена или контроллер занят");

@@ -39,7 +39,9 @@ manual=(root/'ota_update.h').read_text();online=(root/'online_ota.h').read_text(
 assert 'otaCheckpoint281()' not in manual and 'otaCheckpoint281()' not in online
 assert manual.index('EEPROM.dirty()&&!persistEeprom()')<manual.index('Update.begin(otaExpected')
 start=online[online.index('static bool onlineStart('):online.index('static void onlineSetRepo(')]
-assert start.index('EEPROM.dirty()&&!persistEeprom()')<start.index('onlinePreparing118=true')<start.index('return onlineLaunch118()')
+assert start.index('EEPROM.dirty()&&!persistEeprom()')<start.index('onlinePreparing118=true')
+assert 'onlineLaunch118()' not in start
+assert 'if(!onlineLaunch118())' in online
 assert online.count('xTaskCreate(onlineWorker')==1
-assert online.count('onlineLaunch118()')==3
+assert online.count('onlineLaunch118()')==2
 print('PASS: actual checkpoint function with 8 injected failures, integration bytes preserved; legacy checkpoint compatibility and dirty-settings guards before OTA')

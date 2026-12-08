@@ -8,7 +8,7 @@ html=(root/'web_source.html').read_text()
 mock=re.search(r'mock="""(.*?)"""',(root/'tools/test_web_mock.py').read_text(),re.S).group(1)
 mock+=(root/'tools/test_v283.py').read_text().split("mock+='''",1)[1].split("'''",1)[0]
 mock+='''
-const oldFetch30=window.fetch;const mkRel=(tag,version,order,shaAvailable=true,fits=true)=>({tag,version,order,shaAvailable,fits,sha:shaAvailable?'a'.repeat(64):'',size:100000,notes:'<img src=x onerror=alert(1)> Тест\\n'+('Строка полного описания изменений. '.repeat(40))+'Последняя строка релиза'});const releases=[mkRel('v1.1','V1.1-C3',1),mkRel('V1.0.3-C3','V1.0.3-C3',0),mkRel('v1.0.2','V1.0.2-C3',-1,false),mkRel('v1.0.1','V1.0.1-C3',-1,true,false)];let manualOta125={capacity:1966080,idle:true,version:'V1.1.18-C3',powerOk:true,powerFresh:true,networkOwner:0,storageReady:true,bootId:123},manualUploads125=0;window.XMLHttpRequest=class{constructor(){this.upload={};}open(m,u){if(m!=='POST'||u!=='/api/ota')throw Error('wrong upload');}setRequestHeader(){}send(body){manualUploads125++;this.status=200;this.responseText=JSON.stringify({ok:true});this.onload();}};let mockOnline={installed:'V1.0.3-C3',state:'idle',version:'',message:'Не проверено',releases:[],available:false,busy:false,auto:true,bytes:0,total:0,bootId:123},onlinePosts=[];
+const oldFetch30=window.fetch;const mkRel=(tag,version,order,shaAvailable=true,fits=true)=>({tag,version,order,shaAvailable,fits,sha:shaAvailable?'a'.repeat(64):'',size:100000,notes:'<img src=x onerror=alert(1)> Тест\\n'+('Строка полного описания изменений. '.repeat(40))+'Последняя строка релиза'});const releases=[mkRel('v1.1','V1.1-C3',1),mkRel('V1.0.3-C3','V1.0.3-C3',0),mkRel('v1.0.2','V1.0.2-C3',-1,false),mkRel('v1.0.1','V1.0.1-C3',-1,true,false)];let manualOta125={capacity:1966080,idle:true,version:'V1.1.21-C3',powerOk:true,powerFresh:true,networkOwner:0,storageReady:true,bootId:123},manualUploads125=0;window.XMLHttpRequest=class{constructor(){this.upload={};}open(m,u){if(m!=='POST'||u!=='/api/ota')throw Error('wrong upload');}setRequestHeader(){}send(body){manualUploads125++;this.status=200;this.responseText=JSON.stringify({ok:true});this.onload();}};let mockOnline={installed:'V1.0.3-C3',state:'idle',version:'',message:'Не проверено',releases:[],available:false,busy:false,auto:true,bytes:0,total:0,bootId:123},onlinePosts=[];
 window.fetch=async (url,options={})=>{if(url.split('?')[0]==='/api/ota')return new Response(JSON.stringify(manualOta125),{status:200});if(url.split('?')[0]==='/api/ota/online'){if(options.method==='POST'){let p=new URLSearchParams(options.body),a=p.get('action');onlinePosts.push(Object.fromEntries(p));if(a==='check'){mockOnline={...mockOnline,state:'checking',busy:true,message:'Проверка GitHub…'};}else if(a==='prefs'){mockOnline.auto=p.get('auto')==='1';if(p.has('notify'))throw Error('unexpected notify');}else if(a==='install'){const r=releases.find(r=>r.tag===p.get('tag'));if(!r||p.get('version')!==r.version||p.get('sha')!==r.sha||+p.get('size')!==r.size||p.get('allowRollback')!==(r.order<0?'1':'0')||p.get('allowNoSha')!==(r.shaAvailable?'0':'1'))throw Error('wrong release or approval');mockOnline={...mockOnline,version:r.version,state:'downloading',busy:true,message:'Загрузка',bytes:600,total:1000};}}return new Response(JSON.stringify(mockOnline),{status:200,headers:{'Content-Type':'application/json'}});}return oldFetch30(url,options);};
 '''
 with sync_playwright() as pw:
@@ -91,15 +91,15 @@ with sync_playwright() as pw:
         page.evaluate("renderSmart256({smartState:[2,2,0],smartReady:true,smartRate:[0,1.3,null],smartFlags:[4,3,0],smartEpisodes:[0,3,0],smartJumps:[0,2,0],wifiRssi:-55,clockSynced:true,battery:{sensorOk:true,voltage:3.91,chargeState:-1,runtimeMinutes:260}})")
         assert 'есть отклонения' in page.locator('#smartSummary').text_content()
         assert 'Повторные сбои' in page.locator('#smartRows').text_content() and 'Почти неизменная' in page.locator('#smartRows').text_content()
-        assert '4 ч 20 мин' in page.locator('#smartPower').text_content()
+        assert 'оценка остатка' not in page.locator('#smartPower').text_content()
         assert page.evaluate('document.documentElement.scrollWidth')<=w+1
         # Synthetic BIN header, not a real firmware image.
-        payload=bytearray(32768);payload[0]=0xe9;payload[1]=1;payload[12]=5;payload[32:36]=bytes([0x32,0x54,0xcd,0xab]);marker=b'DISTILLER_FW_VERSION:V1.1.18-C3\x00';payload[64:64+len(marker)]=marker
+        payload=bytearray(32768);payload[0]=0xe9;payload[1]=1;payload[12]=5;payload[32:36]=bytes([0x32,0x54,0xcd,0xab]);marker=b'DISTILLER_FW_VERSION:V1.1.21-C3\x00';payload[64:64+len(marker)]=marker
         page.locator('#otaFile').set_input_files({'name':'test.ino.bin','mimeType':'application/octet-stream','buffer':bytes(payload)})
         page.wait_for_function('otaInspected?.valid===true')
         page.evaluate("manualOta125.storageReady=false;$('otaSend').click()")
         page.wait_for_function("$('otaNotice').textContent.includes('Ошибка хранилища')&&!$('otaSend').disabled");assert page.evaluate('manualUploads125')==0
-        page.evaluate("manualOta125.storageReady=true;$('otaSend').click()")
+        page.evaluate("manualOta125.storageReady=true;manualOta125.powerOk=false;manualOta125.powerFresh=false;$('otaSend').click()")
         page.wait_for_function('manualUploads125===1&&otaUploading')
         assert 'Образ записан' in page.locator('#otaNotice').text_content()
         assert not errors,errors

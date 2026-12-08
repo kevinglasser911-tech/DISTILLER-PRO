@@ -3,13 +3,16 @@
 #include <LittleFS.h>
 #include <memory>
 #include <new>
+#include "ring_migrate121.h"
 static uint32_t crc255(uint32_t crc,const void* ptr,size_t n){const uint8_t* p=(const uint8_t*)ptr;while(n--){crc^=*p++;for(uint8_t k=0;k<8;k++)crc=(crc>>1)^(0xEDB88320UL & (0U-(crc&1U)));}return crc;}
 struct HistoryCheckpoint {uint32_t magic,seq,clock,crc;uint16_t head,count,lhead,lcount;};
 static const char* const histPaths[]={"/dp255a.bin","/dp255b.bin"};
 static int8_t historySlot=-1;
 static bool historyInspect(uint8_t slot,HistoryCheckpoint &h){
- File f=LittleFS.open(histPaths[slot],"r");if(!f||f.size()!=sizeof(h)+sizeof(historyData)+sizeof(longHistory))return false;
- if(f.read((uint8_t*)&h,sizeof(h))!=sizeof(h)||h.magic!=0x44504835UL||h.head>=HISTORY_CAPACITY||h.count>HISTORY_CAPACITY||h.lhead>=LONG_HISTORY_CAPACITY||h.lcount>LONG_HISTORY_CAPACITY||h.clock>UINT32_MAX-172800UL)return false;
+ File f=LittleFS.open(histPaths[slot],"r");if(!f||f.read((uint8_t*)&h,sizeof(h))!=sizeof(h))return false;
+ const bool legacy=h.magic==0x44504835UL;const uint16_t cap=legacy?721:HISTORY_CAPACITY;
+ if((!legacy&&h.magic!=0x44504836UL)||f.size()!=sizeof(h)+sizeof(HistoryPoint)*cap*(legacy?2:1)||h.head>=cap||h.count>cap||h.clock>UINT32_MAX-172800UL)return false;
+ if(legacy?(h.lhead>=721||h.lcount>721):(h.lhead||h.lcount))return false;
  uint32_t expected=h.crc;h.crc=0;uint32_t crc=crc255(~0U,&h,sizeof(h));uint8_t buf[256];while(f.available()){size_t n=f.read(buf,sizeof(buf));if(!n)return false;crc=crc255(crc,buf,n);}h.crc=expected;return (~crc)==expected;
 }
 static void historyInit(){
@@ -33,16 +36,18 @@ static void historyInit(){
  }else historyState119="mounted";
  HistoryCheckpoint a={},b={};bool va=historyInspect(0,a),vb=historyInspect(1,b);if(!va&&!vb){historyWriteFailed=LittleFS.exists(histPaths[0])||LittleFS.exists(histPaths[1]);return;}
  uint8_t slot=vb&&(!va||(int32_t)(b.seq-a.seq)>0)?1:0;HistoryCheckpoint h=slot?b:a;
- File f=LittleFS.open(histPaths[slot],"r");if(!f||!f.seek(sizeof(h))||f.read((uint8_t*)historyData,sizeof(historyData))!=sizeof(historyData)||f.read((uint8_t*)longHistory,sizeof(longHistory))!=sizeof(longHistory)){historyCount=longCount=0;return;}
- historyHead=h.head;historyCount=h.count;longHead=h.lhead;longCount=h.lcount;historySeq=h.seq;historySlot=slot;historyRestored=true;
+ File f=LittleFS.open(histPaths[slot],"r");uint16_t restored=0;
+ const uint16_t cap=h.magic==0x44504835UL?721:HISTORY_CAPACITY;
+ if(!f||!ringRead121(f,sizeof(h),cap,h.head,h.count,historyData,HISTORY_CAPACITY,restored)){historyCount=0;historyWriteFailed=true;return;}
+ historyCount=restored;historyHead=restored%HISTORY_CAPACITY;historySeq=h.seq;historySlot=slot;historyRestored=true;
  // No RTC: don't invent wall-clock downtime; leave a visible gap in the relative timeline.
  historyClockOffset=h.clock+300UL;
 }
 static bool historySave(){
  if(!historyMounted||!historyCount)return false;
- uint32_t began=millis();HistoryCheckpoint h={0x44504835UL,historySeq+1,historyClockSeconds(),0,historyHead,historyCount,longHead,longCount};
- uint32_t crc=crc255(~0U,&h,sizeof(h));crc=crc255(crc,historyData,sizeof(historyData));h.crc=~crc255(crc,longHistory,sizeof(longHistory));
- uint8_t target=historySlot==0?1:0;File f=LittleFS.open(histPaths[target],"w");bool ok=f&&f.write((uint8_t*)&h,sizeof(h))==sizeof(h)&&f.write((uint8_t*)historyData,sizeof(historyData))==sizeof(historyData)&&f.write((uint8_t*)longHistory,sizeof(longHistory))==sizeof(longHistory);if(f){f.flush();f.close();}HistoryCheckpoint check={};ok=ok&&historyInspect(target,check);historyWriteMs=millis()-began;historyWriteFailed=!ok;if(ok){historySlot=target;historySeq=h.seq;historySavedAt=millis();}return ok;
+ uint32_t began=millis();HistoryCheckpoint h={0x44504836UL,historySeq+1,historyClockSeconds(),0,historyHead,historyCount,0,0};
+ uint32_t crc=crc255(~0U,&h,sizeof(h));h.crc=~crc255(crc,historyData,sizeof(historyData));
+ uint8_t target=historySlot==0?1:0;File f=LittleFS.open(histPaths[target],"w");bool ok=f&&f.write((uint8_t*)&h,sizeof(h))==sizeof(h)&&f.write((uint8_t*)historyData,sizeof(historyData))==sizeof(historyData);if(f){f.flush();f.close();}HistoryCheckpoint check={};ok=ok&&historyInspect(target,check);historyWriteMs=millis()-began;historyWriteFailed=!ok;if(ok){historySlot=target;historySeq=h.seq;historySavedAt=millis();}return ok;
 }
 static void historyTick(){if(!historyMounted||!historyCount||onlineOtaBusy||otaStarted||otaRebootAt||wifiTrial||webWifiScanStarted||ESP.getFreeHeap()<28000)return;if(millis()-historyLastAttempt<900000UL)return;historyLastAttempt=millis();historySave();}
 static bool maintenanceAllowed(){return !onlineOtaBusy&&cfg.processMode==0&&!tgBusy&&!wifiTrial&&!webWifiScanStarted&&!otaStarted&&!otaRebootAt;}

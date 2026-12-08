@@ -38,20 +38,22 @@ struct Archive256 {uint32_t magic,seq,crc;uint8_t eh,ec,ph,pc,rh,rc,active,reser
 static const char* const archivePaths256[]={"/dp256a.bin","/dp256b.bin"};
 static int8_t archiveSlot256=-1;static uint32_t archiveLast256=0,archiveSavedRev256=0;static bool archiveSavedActive256=false;
 static bool archiveInspect256(uint8_t slot,Archive256 &h){
- File f=LittleFS.open(archivePaths256[slot],"r");if(!f||f.size()!=sizeof(h)+sizeof(eventData)+sizeof(processArchive)+sizeof(runArchive))return false;
- if(f.read((uint8_t*)&h,sizeof(h))!=sizeof(h)||h.magic!=0x44504136UL||h.eh>=EVENT_CAPACITY||h.ec>EVENT_CAPACITY||h.ph>=PROCESS_ARCHIVE_CAPACITY||h.pc>PROCESS_ARCHIVE_CAPACITY||h.rh>=RUN_ARCHIVE_CAPACITY||h.rc>RUN_ARCHIVE_CAPACITY||h.active>1)return false;
+ File f=LittleFS.open(archivePaths256[slot],"r");if(!f||f.read((uint8_t*)&h,sizeof(h))!=sizeof(h))return false;
+ const bool legacy=h.magic==0x44504136UL;const uint16_t cap=legacy?100:EVENT_CAPACITY;
+ if((!legacy&&h.magic!=0x44504137UL)||f.size()!=sizeof(h)+sizeof(EventItem)*cap+sizeof(processArchive)+sizeof(runArchive)||h.eh>=cap||h.ec>cap||h.ph>=PROCESS_ARCHIVE_CAPACITY||h.pc>PROCESS_ARCHIVE_CAPACITY||h.rh>=RUN_ARCHIVE_CAPACITY||h.rc>RUN_ARCHIVE_CAPACITY||h.active>1)return false;
  uint32_t want=h.crc;h.crc=0;uint32_t crc=crc255(~0U,&h,sizeof(h));uint8_t b[256];while(f.available()){size_t n=f.read(b,sizeof(b));if(!n)return false;crc=crc255(crc,b,n);}h.crc=want;return ~crc==want;
 }
 static void archiveInit256(){
  if(!historyMounted)return;Archive256 a={},b={};bool va=archiveInspect256(0,a),vb=archiveInspect256(1,b);if(!va&&!vb){archiveFailed256=LittleFS.exists(archivePaths256[0])||LittleFS.exists(archivePaths256[1]);return;}
  uint8_t slot=vb&&(!va||(int32_t)(b.seq-a.seq)>0)?1:0;Archive256 h=slot?b:a;File f=LittleFS.open(archivePaths256[slot],"r");
- if(!f||!f.seek(sizeof(h))||f.read((uint8_t*)eventData,sizeof(eventData))!=sizeof(eventData)||f.read((uint8_t*)processArchive,sizeof(processArchive))!=sizeof(processArchive)||f.read((uint8_t*)runArchive,sizeof(runArchive))!=sizeof(runArchive)){archiveFailed256=true;return;}
+ const uint16_t cap=h.magic==0x44504136UL?100:EVENT_CAPACITY;uint16_t restored=0;
+ if(!f||!ringRead121(f,sizeof(h),cap,h.eh,h.ec,eventData,EVENT_CAPACITY,restored)||!f.seek(sizeof(h)+sizeof(EventItem)*cap)||f.read((uint8_t*)processArchive,sizeof(processArchive))!=sizeof(processArchive)||f.read((uint8_t*)runArchive,sizeof(runArchive))!=sizeof(runArchive)){archiveFailed256=true;return;}
  for(uint8_t i=0;i<EVENT_CAPACITY;i++)eventData[i].text[sizeof(eventData[i].text)-1]=0;
- eventHead=h.eh;eventCount=h.ec;processArchiveHead=h.ph;processArchiveCount=h.pc;runArchiveHead=h.rh;runArchiveCount=h.rc;archiveSlot256=slot;archiveSeq256=h.seq;
+ eventHead=restored%EVENT_CAPACITY;eventCount=restored;processArchiveHead=h.ph;processArchiveCount=h.pc;runArchiveHead=h.rh;runArchiveCount=h.rc;archiveSlot256=slot;archiveSeq256=h.seq;
  if(h.active)addWebEvent("Последняя копия сделана во время активного процесса. Автовозобновление отключено",1);
 }
 static bool archiveSave256(){
- Archive256 h={0x44504136UL,archiveSeq256+1,0,eventHead,eventCount,processArchiveHead,processArchiveCount,runArchiveHead,runArchiveCount,(uint8_t)runArchiveActive,0};
+ Archive256 h={0x44504137UL,archiveSeq256+1,0,eventHead,eventCount,processArchiveHead,processArchiveCount,runArchiveHead,runArchiveCount,(uint8_t)runArchiveActive,0};
  uint32_t crc=crc255(~0U,&h,sizeof(h));crc=crc255(crc,eventData,sizeof(eventData));crc=crc255(crc,processArchive,sizeof(processArchive));h.crc=~crc255(crc,runArchive,sizeof(runArchive));
  uint8_t target=archiveSlot256==0?1:0;File f=LittleFS.open(archivePaths256[target],"w");bool ok=f&&f.write((uint8_t*)&h,sizeof(h))==sizeof(h)&&f.write((uint8_t*)eventData,sizeof(eventData))==sizeof(eventData)&&f.write((uint8_t*)processArchive,sizeof(processArchive))==sizeof(processArchive)&&f.write((uint8_t*)runArchive,sizeof(runArchive))==sizeof(runArchive);if(f){f.flush();f.close();}Archive256 verify={};ok=ok&&archiveInspect256(target,verify);archiveFailed256=!ok;if(ok){archiveSlot256=target;archiveSeq256=h.seq;archiveSavedRev256=eventRevision;archiveSavedActive256=runArchiveActive;}return ok;
 }

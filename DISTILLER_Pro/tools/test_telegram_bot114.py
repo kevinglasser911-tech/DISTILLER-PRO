@@ -108,6 +108,13 @@ int main(){
  // Independent queue and manual samples; real events precede manual menu.
  tg.mask=255;tgEnqueue(7,TG_TEST_MENU126,"menu");tgEnqueue(3,0,"normal");assert(tgQueue[tgPick()].kind==3);for(int i=1;i<7;i++)tgEnqueue(3,i,"recovered");assert(tgCount==8);assert(!tgEnqueue(7,TG_TEST_MENU126,"other menu"));assert(tgEnqueue(3,7,"recovered"));for(uint8_t i=0;i<tgCount;i++)assert(tgQueue[i].channel!=TG_TEST_MENU126);tgCount=0;tg.mask=127;++tgGeneration;tgTask();tick+=180000;tgTask();assert(!tgBusy);tg.mask|=TG_BOT_MASK127;++tgGeneration;tgTask();
  tgEnqueue(7,1,"sample alarm");tgNext=0;tgTask();TgJob sample=job();assert(!sample.menu&&!strcmp(sample.text,"sample alarm"));complete(sample,200);
+ // OTA reserves network while an already-started Telegram request drains.
+ tick+=2000;tgTask();poll=job();assert(poll.op==TG_POLL114);
+ tgTask(false);assert(tgBusy);
+ TgResult drained={};drained.generation=poll.generation;drained.op=poll.op;drained.code=200;
+ network117.release(NET_TG117);xQueueSend(tgResults,&drained,0);tgDone117.store(true);
+ tgTask(false);assert(!tgBusy&&!tgJobs&&!tgResults&&network117.owner()==NET_NONE117);
+ tick+=5000;tgTask(false);assert(!tgBusy&&!tgJobs);tgTask();poll=job();complete(poll,200);
  tg.mode=3;tgTask();assert(!tgBusy);tg.mode=2;tgTask();assert(!tgBusy);tg.mode=0;tgTask();assert(!tgBusy);
  puts("PASS: scheduler 2s polling, independent retries, alarm priority, callback, edit fallback, flood wait, stale generation, RAM, timezone layout and gateway isolation");}
 '''

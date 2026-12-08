@@ -1,0 +1,14 @@
+/build/
+/.arduino/
+**/__pycache__/
+*.pyc
+*.bin
+*.elf
+*.map
+*.zip
+*.bak
+.env
+.env.*
+!.env.example
+*settings.json
+*backup*.json
