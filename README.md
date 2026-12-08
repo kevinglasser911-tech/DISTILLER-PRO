@@ -11,11 +11,11 @@
 [![Прошить контроллер](https://img.shields.io/badge/USB%20·%20ПРОШИТЬ%20КОНТРОЛЛЕР-137C67?style=for-the-badge&logo=espressif&logoColor=white)](https://kevinglasser911-tech.github.io/DISTILLER-PRO/install/)
 [![Открыть демо](https://img.shields.io/badge/ОТКРЫТЬ%20ДЕМО-008F79?style=for-the-badge&logo=github&logoColor=white)](https://kevinglasser911-tech.github.io/DISTILLER-PRO/demo/)
 
-[![Release](https://img.shields.io/github/v/release/kevinglasser911-tech/DISTILLER-PRO?style=for-the-badge&color=139b8d&label=Release)](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases)
+[![Release](https://img.shields.io/github/v/release/kevinglasser911-tech/DISTILLER-PRO?style=for-the-badge&color=139b8d&label=Release)](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/latest)
 ![ESP32-C3](https://img.shields.io/badge/ESP32--C3-4_MB-34495e?style=for-the-badge&logo=espressif)
 ![Russian](https://img.shields.io/badge/Интерфейс-RU-334155?style=for-the-badge)
 
-[Сайт проекта](https://kevinglasser911-tech.github.io/DISTILLER-PRO/) · [Быстрый старт](#быстрый-старт) · [Схемы и сборка](#сборка-своими-руками) · [Все версии](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases)
+[Сайт проекта](https://kevinglasser911-tech.github.io/DISTILLER-PRO/) · [Быстрый старт](#быстрый-старт) · [Схемы и сборка](#сборка-своими-руками) · [Актуальный релиз](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/latest)
 
 </div>
 
@@ -64,7 +64,7 @@
 | :---: | :--- |
 | **1** | Подготовьте ESP32-C3 Super Mini, дисплей, энкодер и датчики — подробный список и схемы ниже. |
 | **2** | Соедините модули по схемам при отключённом питании. Первый запуск — от USB, без аккумулятора. |
-| **3** | Подключите плату по USB к компьютеру и откройте [Web Installer](https://kevinglasser911-tech.github.io/DISTILLER-PRO/install/) в Chrome или Edge. Выберите версию и установите прошивку. |
+| **3** | Подключите плату по USB к компьютеру и откройте [Web Installer](https://kevinglasser911-tech.github.io/DISTILLER-PRO/install/) в Chrome или Edge. Установите актуальную прошивку. |
 | **4** | Подключитесь с телефона к Wi-Fi **THERMO-CONTROL**, откройте `http://192.168.4.1/` и настройте домашнюю сеть. |
 | **5** | Откройте IP с экрана контроллера, назначьте датчики и задайте пороги температуры. |
 
@@ -193,7 +193,7 @@
 
 1. Подключите ESP32-C3 к компьютеру USB-кабелем с передачей данных.
 2. Откройте Chrome или Edge и перейдите на [страницу установки DISTILLER PRO](https://kevinglasser911-tech.github.io/DISTILLER-PRO/install/).
-3. Выберите доступную стабильную версию, нажмите кнопку установки и выберите порт ESP32-C3.
+3. Проверьте указанную стабильную версию, подтвердите предупреждение, нажмите кнопку установки и выберите порт ESP32-C3.
 4. Подтвердите прошивку. Не отключайте кабель до завершения.
 5. Если плата не перезапустилась автоматически, нажмите RESET (если есть) или переподключите USB.
 
@@ -201,7 +201,19 @@
 
 Если порт не виден, проверьте другой кабель и USB-порт. На плате с кнопками BOOT и RESET можно удерживать BOOT, кратко нажать RESET, затем отпустить BOOT и повторить подключение. Если компьютер не распознаёт USB-UART, может потребоваться драйвер соответствующего чипа.
 
-> Первичная USB-установка может удалить сохранённые настройки. Если устройство уже работает, для обычного обновления используйте OTA. Если нужный USB-образ ещё не опубликован на странице установки, используйте Arduino IDE.
+> Первичная USB-установка может удалить сохранённые настройки. Если устройство уже работает, для обычного обновления используйте OTA. Если полный USB-образ недоступен, используйте Arduino IDE.
+
+</details>
+
+<details>
+<summary><b>🔌 Прошивка скачанного полного BIN через другой сайт</b></summary>
+
+1. Скачайте `DISTILLER_Pro.factory.bin` на [странице установки](https://kevinglasser911-tech.github.io/DISTILLER-PRO/install/).
+2. Подключите ESP32-C3 к компьютеру через USB и откройте [ESP Web Tool](https://esptool.spacehuhn.com/) в Chrome или Edge.
+3. Нажмите **Connect**, выберите COM-порт, добавьте скачанный файл и задайте адрес **0x0**.
+4. Нажмите **Program**, дождитесь окончания записи и перезагрузите плату.
+
+Полный образ может перезаписать настройки. Сохраните резервную копию, отключите внешнюю нагрузку. Не используйте `DISTILLER_Pro.ino.bin` как полный образ по адресу 0x0.
 
 </details>
 
@@ -276,7 +288,7 @@
 <details>
 <summary><b>🔄 Обновление прошивки через Wi-Fi (OTA)</b></summary>
 
-Для обновления уже установленной прошивки откройте **Настройки → Система → Обновление**. Проверьте доступные версии и запустите установку. Перед обновлением остановите процесс, отключите нагрев, обеспечьте стабильное питание и сохраните резервную копию настроек.
+Для обновления уже установленной прошивки откройте **Настройки → Система → Обновление**. Проверьте обновления вручную и установите актуальную стабильную версию. Перед обновлением остановите процесс, отключите нагрев, обеспечьте стабильное питание и сохраните резервную копию настроек.
 
 | Файл в релизе | Для чего нужен |
 | :--- | :--- |
@@ -286,7 +298,7 @@
 
 Не загружайте factory.bin через OTA. Не отключайте питание во время записи. Возврат к предыдущей версии возможен при наличии совместимого образа; автоматический откат при неудачном старте не гарантирован.
 
-[Все версии прошивки](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases)
+[Актуальный релиз](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/latest) · [Архив релизов для восстановления и отката](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases)
 
 </details>
 
