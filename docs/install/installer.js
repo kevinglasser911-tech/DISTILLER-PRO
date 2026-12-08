@@ -17,7 +17,7 @@ $('browser').textContent=supported?'Поддержка Web Serial обнаруж
   try{
     const r=await fetch('versions.json',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();
     if(!Array.isArray(data.versions))throw Error('Неверный каталог');
-    entries=data.versions.filter(x=>x&&/^[vV]\d+\.\d+\.\d+$/.test(x.tag)&&x.version===x.tag.slice(1)&&x.manifest===`firmware/${x.tag}/manifest.json`&&x.bin===`firmware/${x.tag}/DISTILLER_Pro.factory.bin`&&Number.isInteger(x.size)&&x.size>=98304&&x.size<=4194304&&/^[a-f0-9]{64}$/.test(x.sha256));
+    entries=data.versions.filter(x=>x&&/^[vV]\d+\.\d+\.\d+$/.test(x.tag)&&x.version===x.tag.slice(1)&&x.version!=='1.1.18'&&x.manifest===`firmware/${x.tag}/manifest.json`&&x.bin===`firmware/${x.tag}/DISTILLER_Pro.factory.bin`&&Number.isInteger(x.size)&&x.size>=98304&&x.size<=4194304&&/^[a-f0-9]{64}$/.test(x.sha256));
     $('versions').replaceChildren();
     for(const [i,x] of entries.entries()){const o=document.createElement('option');o.value=x.tag;o.textContent=`V${x.version}${i===0?' — последняя стабильная':''}`;$('versions').append(o);}
     if(!entries.length){const o=document.createElement('option');o.textContent='USB-образ ещё не опубликован';$('versions').append(o);$('status').textContent='Прошивка станет доступна после успешной сборки и публикации полного USB-образа.';}
