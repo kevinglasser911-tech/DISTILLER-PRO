@@ -1,0 +1,24 @@
+services:
+  relay:
+    image: python:3.12-slim
+    command: ["python", "/app/relay.py"]
+    volumes:
+      - ./relay.py:/app/relay.py:ro
+    env_file: .env
+    restart: unless-stopped
+    # No public port for the unencrypted backend.
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      RELAY_DOMAIN: ${RELAY_DOMAIN:?Set RELAY_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+volumes:
+  caddy_data:
+  caddy_config:

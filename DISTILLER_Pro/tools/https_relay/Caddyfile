@@ -1,0 +1,17 @@
+{$RELAY_DOMAIN} {
+    tls {
+        issuer acme {
+            dir https://acme-v02.api.letsencrypt.org/directory
+        }
+    }
+    @send {
+        path /send
+        method POST
+    }
+    handle @send {
+        reverse_proxy relay:8080
+    }
+    handle {
+        respond 404
+    }
+}

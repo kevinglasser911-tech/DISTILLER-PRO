@@ -1,0 +1,57 @@
+#pragma once
+// Read-only Home Assistant MQTT. Network operations stay in a low priority task.
+#include <PubSubClient.h>
+#include "ha_payload.h"
+struct HaConfig { bool enabled; uint16_t port, period; char host[96],user[64],password[96]; };
+static HaConfig haCfg={false,1883,15,"","",""};
+static QueueHandle_t haConfigQ=nullptr,haSampleQ=nullptr,haStateQ=nullptr;
+static TaskHandle_t haWorkerHandle=nullptr;
+static uint32_t haLast=0;
+static std::atomic<bool> haStop117{false},haStopped117{false};
+// Accessed only by the MQTT worker and its synchronous callback.
+static bool haAnnounceRequested=false;
+// status: 0 off, 1 waiting, 2 connecting, 3 transport, 4 published, 5 host missing, 6 no Wi-Fi, 7 credentials, 8 broker refusal, 9 no worker, 10 publish failure.
+static uint8_t haCurrentStatus(){if(!haCfg.enabled)return 0;if(!haCfg.host[0])return 5;if(!homeWifiConnectedNow())return 6;if(!haWorkerHandle)return 9;uint8_t n=1;if(haStateQ)xQueuePeek(haStateQ,&n,0);return n;}
+static bool haRecord281(const HaConfig& c){return *(const uint8_t*)&c.enabled<=1&&c.host[95]==0&&c.user[63]==0&&c.password[95]==0&&c.port>0&&c.period>=10&&c.period<=300&&(!c.enabled||c.host[0]);}
+static bool haWrite281(const HaConfig& c){return storageBlob119("dp25-ha","config",&c,sizeof(c));}
+static void haLoad(){Preferences p;HaConfig stored={};bool ok=false;if(p.begin("dp25-ha",true)){ok=p.getBytesLength("config")==sizeof(stored)&&p.getBytes("config",&stored,sizeof(stored))==sizeof(stored)&&haRecord281(stored);p.end();}if(!ok&&safeRead281("ha",&stored,sizeof(stored))&&haRecord281(stored)){ok=true;if(haWrite281(stored))Serial.println("MQTT restored from mirror");else ++settingsWriteFailures;}if(ok){haCfg=stored;if(!safeWrite281("ha",&haCfg,sizeof(haCfg)))++settingsWriteFailures;}}
+static void haState(uint8_t n){if(haStateQ)xQueueOverwrite(haStateQ,&n);}
+static void haWorker(void*){
+ {
+ WiFiClient net;net.setConnectionTimeout(1500);PubSubClient mqtt(net);mqtt.setSocketTimeout(2);mqtt.setKeepAlive(20);bool bufferOk=mqtt.setBufferSize(1024);mqtt.setCallback([](char* topic,byte* payload,unsigned int length){if(strcmp(topic,"homeassistant/status")==0&&length==6&&memcmp(payload,"online",6)==0)haAnnounceRequested=true;});
+ HaConfig c={};HaSample a={};char id[32],base[48],availability[64],state[64];snprintf(id,sizeof(id),"distiller_%012llx",(unsigned long long)ESP.getEfuseMac());snprintf(base,sizeof(base),"distiller/%s",id);snprintf(availability,sizeof(availability),"%s/availability",base);snprintf(state,sizeof(state),"%s/state",base);
+ uint32_t retry=0,last=0;bool announce=true,onlinePublished=false;int8_t lastAlarm=-2,lastWarning=-2,lastFault=-2,lastMode=-1;
+ char announcedNames[3][25]={};
+ for(;;){
+  if(haStop117.load()){NetLease117 stopLease(network117,NET_HA117);if(!stopLease.held){vTaskDelay(pdMS_TO_TICKS(100));continue;}if(mqtt.connected()){mqtt.publish(availability,"offline",true);mqtt.disconnect();}net.stop();break;}
+  if(haPause116.load()||tgWants117.load()){vTaskDelay(pdMS_TO_TICKS(100));continue;}
+  NetLease117 lease(network117,NET_HA117);if(!lease.held){vTaskDelay(pdMS_TO_TICKS(100));continue;}
+  HaActivity116 activity(haActive116);
+  if(haPause116.load()){activity.release();lease.release();vTaskDelay(pdMS_TO_TICKS(100));continue;}
+  HaConfig next;if(xQueueReceive(haConfigQ,&next,0)==pdTRUE){if(mqtt.connected()){mqtt.publish(availability,"offline",true);mqtt.disconnect();}net.stop();c=next;retry=0;announce=true;onlinePublished=false;last=0;}
+  xQueuePeek(haSampleQ,&a,0);
+  if(!c.enabled||!c.host[0]||!a.online||millis()-a.sampledAt>10000UL||WiFi.status()!=WL_CONNECTED){if(mqtt.connected()){mqtt.publish(availability,"offline",true);mqtt.disconnect();}net.stop();haState(!c.enabled?0:!c.host[0]?5:WiFi.status()!=WL_CONNECTED?6:1);activity.release();lease.release();vTaskDelay(pdMS_TO_TICKS(250));continue;}
+  if(!bufferOk){bufferOk=mqtt.setBufferSize(1024);if(!bufferOk){haState(9);activity.release();lease.release();vTaskDelay(pdMS_TO_TICKS(1000));continue;}}
+  uint32_t now=millis();if(ulTaskNotifyTake(pdTRUE,0)){retry=0;announce=true;last=0;haState(2);}if(!mqtt.connected()){
+   if(retry && (int32_t)(now-retry)<0){activity.release();lease.release();vTaskDelay(pdMS_TO_TICKS(200));continue;}retry=now+15000;haState(2);mqtt.setServer(c.host,c.port);
+   bool ok=mqtt.connect(id,c.user[0]?c.user:nullptr,c.user[0]?c.password:nullptr,availability,1,true,"offline");if(!ok){int e=mqtt.state();haState(e==4||e==5?7:e>0?8:3);net.stop();activity.release();lease.release();vTaskDelay(pdMS_TO_TICKS(250));continue;}announce=true;onlinePublished=false;last=0;if(!mqtt.subscribe("homeassistant/status")){mqtt.disconnect();net.stop();haState(10);continue;}
+  }
+  if(!mqtt.loop()){haState(3);net.stop();activity.release();lease.release();vTaskDelay(pdMS_TO_TICKS(250));continue;}if(haAnnounceRequested){haAnnounceRequested=false;announce=true;last=0;}
+  if(memcmp(announcedNames,a.names,sizeof(announcedNames))!=0)announce=true;
+  if(announce){bool ok=true;char topic[128],payload[800];for(unsigned i=0;i<HA_ENTITY_COUNT;i++){
+    ok=haDiscovery(i,id,state,availability,a,c.period,topic,sizeof(topic),payload,sizeof(payload))&&mqtt.publish(topic,payload,true)&&ok;
+  }if(!ok){if(mqtt.connected())mqtt.publish(availability,"offline",true);mqtt.disconnect();net.stop();haState(10);retry=millis()+15000;continue;}memcpy(announcedNames,a.names,sizeof(announcedNames));announce=false;last=0;}
+  if(!last||now-last>=uint32_t(c.period)*1000||a.alarm!=lastAlarm||a.warning!=lastWarning||a.fault!=lastFault||a.mode!=lastMode){
+    char payload[768];if(haPayload(a,payload,sizeof(payload))&&mqtt.publish(state,payload,false)&&(onlinePublished||mqtt.publish(availability,"online",true))){last=now;onlinePublished=true;lastAlarm=a.alarm;lastWarning=a.warning;lastFault=a.fault;lastMode=a.mode;haState(4);}else{if(mqtt.connected())mqtt.publish(availability,"offline",true);mqtt.disconnect();net.stop();haState(10);retry=millis()+15000;}}
+  activity.release();lease.release();vTaskDelay(pdMS_TO_TICKS(100));
+ }
+ }
+ haStopped117.store(true);vTaskDelete(nullptr);
+}
+static bool haStart(){if(haWorkerHandle)return true;haStop117.store(false);haStopped117.store(false);if(!haConfigQ)haConfigQ=xQueueCreate(1,sizeof(HaConfig));if(!haSampleQ)haSampleQ=xQueueCreate(1,sizeof(HaSample));if(!haStateQ)haStateQ=xQueueCreate(1,sizeof(uint8_t));if(haConfigQ&&haSampleQ&&haStateQ){xQueueOverwrite(haConfigQ,&haCfg);haState(1);if(xTaskCreate(haWorker,"ha-mqtt",6144,nullptr,1,&haWorkerHandle)==pdPASS)return true;}if(haConfigQ)vQueueDelete(haConfigQ);if(haSampleQ)vQueueDelete(haSampleQ);if(haStateQ)vQueueDelete(haStateQ);haConfigQ=haSampleQ=haStateQ=nullptr;haWorkerHandle=nullptr;return false;}
+static void haTick(){if(haWorkerHandle&&haStopped117.load()){haWorkerHandle=nullptr;vQueueDelete(haConfigQ);vQueueDelete(haSampleQ);vQueueDelete(haStateQ);haConfigQ=haSampleQ=haStateQ=nullptr;haLast=millis();}if(haWorkerHandle&&(!haCfg.enabled||!haCfg.host[0]||ram117.limited)){haStop117.store(true);return;}if(haStop117.load()&&haWorkerHandle)return;if(ram117.limited)return;if(onlineOtaBusy||otaStarted||otaSeen||otaRebootAt)return;if(!haWorkerHandle&&(!haCfg.enabled||!haCfg.host[0]))return;if(!haWorkerHandle){if(millis()-haLast<15000)return;haLast=millis();if(ESP.getFreeHeap()<60000||ESP.getMaxAllocHeap()<24000||!haStart())return;}if(millis()-haLast<1000)return;haLast=millis();HaSample a={};a.online=homeWifiConnectedNow()&&!onlineOtaBusy&&!otaStarted&&!otaRebootAt;bool any=false,unknown=false,alarm=false,warning=false,fault=false,starting=false;for(uint8_t i=0;i<3;i++){float v=channelTemperature(i);bool valid=channelFound(i)&&channelReadOk(i)&&!sensorLink112[i].stale&&validTemperature(v);a.t[i]=valid&&!sensorLink112[i].stale?(int16_t)lroundf(v*10):INT16_MIN;snprintf(a.names[i],sizeof(a.names[i]),"%s",channelName(i));if(!channelMonitored(i))continue;any=true;if(!valid){unknown=true;if(sensorStarting(i))starting=true;else fault=true;}else{if(v>=*channelAlarmPtr(i))alarm=true;else if(v>=*channelWarningPtr(i))warning=true;}}a.alarm=haThresholdState(any,unknown,alarm);a.warning=haThresholdState(any,unknown,warning);a.fault=fault?1:(!any||starting)?-1:0;a.voltage=batterySensorOk?(int16_t)lroundf(batteryVoltage*1000):-1;a.processSeconds=(processElapsed+(processTimerRunning?millis()-processStarted:0UL))/1000UL;a.battery=batterySensorOk?batteryPercent:-1;a.batteryValid=batterySensorOk;a.batteryLow=batteryLow();a.batteryCritical=batteryCritical();a.batteryTrend=batteryChargeState;a.wifiReconnects=wifiReconnectCount;a.resetReason=(uint8_t)esp_reset_reason();a.telegramMode=tg.mode;a.rssi=a.online?WiFi.RSSI():-127;a.heap=ESP.getFreeHeap();a.pause=loopMaxGapMs;a.uptime=millis()/1000;for(uint8_t i=0;i<3;i++){a.rate[i]=isfinite(smartRate[i])&&fabsf(smartRate[i])<327.0f?(int16_t)lroundf(smartRate[i]*100):INT16_MIN;a.sensorState[i]=smartState[i];}a.ready=smartReady;a.mode=cfg.processMode;a.sampledAt=millis();xQueueOverwrite(haSampleQ,&a);}
+static void haRoutes(){
+ webServer.on("/api/ha/check",HTTP_POST,[](){snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/ha/check");if(!requireUiRequest())return;uint8_t status=haCurrentStatus();bool queued=false;if(!onlineOtaBusy&&!otaStarted&&!otaRebootAt&&haCfg.enabled&&haCfg.host[0]&&homeWifiConnectedNow()&&haWorkerHandle&&!haStop117.load()){haState(2);xTaskNotifyGive(haWorkerHandle);queued=true;status=2;}webServer.send(200,"application/json",String("{\"status\":")+String(status)+",\"queued\":"+(queued?"true":"false")+"}");});
+ webServer.on("/api/ha",HTTP_GET,[](){snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"/api/ha");uint8_t status=haCurrentStatus();String j="{\"enabled\":";j+=haCfg.enabled?"true":"false";j+=",\"host\":\""+jsonEscape(haCfg.host)+"\",\"user\":\""+jsonEscape(haCfg.user)+"\",\"port\":"+String(haCfg.port)+",\"period\":"+String(haCfg.period)+",\"passwordSet\":"+(haCfg.password[0]?String("true"):String("false"))+",\"status\":"+String(status)+",\"entities\":"+String(HA_ENTITY_COUNT)+",\"freeHeap\":"+String(ESP.getFreeHeap())+"}";webServer.sendHeader("Cache-Control","no-store");webServer.send(200,"application/json",j);});
+ webServer.on("/api/ha",HTTP_POST,[](){snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"/api/ha");if(!requireUiRequest())return;String host=webServer.arg("host"),user=webServer.arg("user"),pass=webServer.arg("password");host.trim();long port=webServer.arg("port").toInt(),period=webServer.arg("period").toInt();bool enabled=webServer.arg("enabled")=="1";bool valid=host.length()<96&&user.length()<64&&pass.length()<96&&port>0&&port<=65535&&period>=10&&period<=300&&(!enabled||host.length());for(unsigned i=0;i<host.length();i++){char ch=host[i];if(!isalnum((unsigned char)ch)&&ch!='.'&&ch!='-'&&ch!='_')valid=false;}if(!valid){webServer.send(400,"application/json","{\"ok\":false}");return;}HaConfig next=haCfg;next.enabled=enabled;next.port=port;next.period=period;host.toCharArray(next.host,sizeof(next.host));user.toCharArray(next.user,sizeof(next.user));if(webServer.arg("clearPassword")=="1")next.password[0]=0;else if(pass.length())pass.toCharArray(next.password,sizeof(next.password));bool changed=memcmp(&next,&haCfg,sizeof(next))!=0;bool ok=haWrite281(next);if(ok&&changed){++configEpoch;haCfg=next;if(haConfigQ)xQueueOverwrite(haConfigQ,&haCfg);haState(enabled?1:0);}if(ok&&!safeWrite281("ha",&haCfg,sizeof(haCfg))){++settingsWriteFailures;ok=false;}webServer.send(ok?200:500,"application/json",ok?"{\"ok\":true}":"{\"ok\":false}");});
+}
