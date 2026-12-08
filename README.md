@@ -8,9 +8,11 @@
 
 Температура · TFT-дисплей · веб-панель · Telegram · Home Assistant · OTA
 
+<a href="https://kevinglasser911-tech.github.io/DISTILLER-PRO/install/"><img src="https://img.shields.io/badge/USB%20·%20ПРОШИТЬ%20КОНТРОЛЛЕР-137C67?style=for-the-badge&logo=espressif&logoColor=white" alt="Прошить контроллер через USB" height="42"></a>
+
 <a href="https://kevinglasser911-tech.github.io/DISTILLER-PRO/demo/"><img src="https://img.shields.io/badge/▶%20ОТКРЫТЬ%20LIVE%20DEMO-008F79?style=for-the-badge&logo=github&logoColor=white" alt="Открыть интерактивное демо" height="42"></a>
 
-**Попробуйте веб-панель прямо в браузере — без ESP32 и установки.**
+**[Официальная страница проекта](https://kevinglasser911-tech.github.io/DISTILLER-PRO/) · [Установка через USB](https://kevinglasser911-tech.github.io/DISTILLER-PRO/install/) · Live Demo без оборудования**
 
 [Главная · графики · настройки · Telegram · симуляция датчиков](https://kevinglasser911-tech.github.io/DISTILLER-PRO/demo/)
 
@@ -83,6 +85,10 @@
 [Полная история изменений →](DISTILLER_Pro/CHANGELOG_RU.md)
 
 ## ⚡ Быстрый старт
+
+### Установка через браузер (рекомендуется для новой платы)
+
+Откройте [Web Installer](https://kevinglasser911-tech.github.io/DISTILLER-PRO/install/) в Chrome или Edge на компьютере, подключите ESP32-C3 (4 МБ) через USB и выберите версию. Установка доступна после успешной публикации полного USB-образа. Она может стереть все настройки; для обычного обновления используйте OTA.
 
 ### 1. Что потребуется
 
