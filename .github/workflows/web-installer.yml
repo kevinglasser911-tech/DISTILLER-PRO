@@ -1,0 +1,118 @@
+name: Web Installer — USB firmware and Pages
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing stable release tag (e.g. v1.1.18)'
+        required: true
+        default: 'v1.1.18'
+        type: string
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths: ['docs/**', 'README.md', '.github/workflows/web-installer.yml']
+permissions:
+  contents: read
+concurrency:
+  group: distiller-web-installer
+  cancel-in-progress: false
+jobs:
+  factory:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && !github.event.release.prerelease)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Manual run: sources from main, for an existing release without sources in its tag.
+          # Future releases: build exactly the released commit.
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || 'main' }}
+          persist-credentials: false
+      - name: Validate release and check for existing factory image
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^[vV][0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -f DISTILLER_Pro/DISTILLER_Pro.ino
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets > /tmp/release.json
+          jq -e '(.isDraft|not) and (.isPrerelease|not)' /tmp/release.json >/dev/null
+          if jq -e 'any(.assets[]; .name == "DISTILLER_Pro.factory.bin")' /tmp/release.json >/dev/null; then
+            echo 'exists=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'exists=false' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: arduino/setup-arduino-cli@v2
+        if: steps.release.outputs.exists == 'false'
+      - name: Install original toolchain and libraries
+        if: steps.release.outputs.exists == 'false'
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.2.1 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "Adafruit GFX Library" "Adafruit ST7735 and ST7789 Library" "U8g2_for_Adafruit_GFX" OneWire DallasTemperature "PubSubClient@2.8"
+      - name: Compile and validate complete USB image
+        if: steps.release.outputs.exists == 'false'
+        run: |
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:FlashSize=4M,PartitionScheme=min_spiffs --output-dir build DISTILLER_Pro
+          test -f build/DISTILLER_Pro.ino.bin
+          test -f build/DISTILLER_Pro.ino.merged.bin
+          python3 DISTILLER_Pro/tools/web_factory.py verify build/DISTILLER_Pro.ino.merged.bin --tag "$TAG" --app build/DISTILLER_Pro.ino.bin --output build/DISTILLER_Pro.factory.bin
+          sha256sum build/DISTILLER_Pro.factory.bin
+      - name: Upload USB image as build artifact
+        if: steps.release.outputs.exists == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DISTILLER-PRO-USB
+          path: build/DISTILLER_Pro.factory.bin
+          if-no-files-found: error
+      - name: Add factory BIN to release (never overwrite OTA or existing factory)
+        if: steps.release.outputs.exists == 'false'
+        run: gh release upload "$TAG" build/DISTILLER_Pro.factory.bin --repo "$GITHUB_REPOSITORY"
+  site:
+    needs: factory
+    if: always() && !cancelled() && (needs.factory.result == 'success' || (github.event_name == 'push' && needs.factory.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Assemble website with same-origin firmware files
+        run: |
+          mkdir -p site
+          cp -a docs/. site/
+          python3 DISTILLER_Pro/tools/web_factory.py catalog --root site/install --repo "$GITHUB_REPOSITORY"
+          test -f site/demo/index.html
+          test -f site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: site
+    if: always() && !cancelled() && needs.site.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@v4
