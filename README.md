@@ -1,4 +1,3 @@
-[README.md](https://github.com/user-attachments/files/36032144/README.md)
 <div align="center">
 
 <img src="docs/images/banner.svg" alt="DISTILLER PRO — контроль 24/7" width="100%">
@@ -8,6 +7,12 @@
 **Автономный контроллер мониторинга температуры на ESP32-C3**
 
 Температура · TFT-дисплей · веб-панель · Telegram · Home Assistant · OTA
+
+<a href="https://kevinglasser911-tech.github.io/DISTILLER-PRO/demo/"><img src="https://img.shields.io/badge/▶%20ОТКРЫТЬ%20LIVE%20DEMO-008F79?style=for-the-badge&logo=github&logoColor=white" alt="Открыть интерактивное демо" height="42"></a>
+
+**Попробуйте веб-панель прямо в браузере — без ESP32 и установки.**
+
+[Главная · графики · настройки · Telegram · симуляция датчиков](https://kevinglasser911-tech.github.io/DISTILLER-PRO/demo/)
 
 [![Release](https://img.shields.io/github/v/release/kevinglasser911-tech/DISTILLER-PRO?style=for-the-badge&color=139b8d&label=Release)](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases)
 ![ESP32-C3](https://img.shields.io/badge/ESP32--C3-4_MB-34495e?style=for-the-badge&logo=espressif)
@@ -24,7 +29,7 @@
 
 **DISTILLER PRO** — система локального мониторинга температурных датчиков, состояния оборудования и аккумулятора. Управлять настройками можно с TFT-дисплея и через адаптивную веб-панель с компьютера, планшета или смартфона. Telegram позволяет получать уведомления и запрашивать состояние контроллера, а MQTT — передавать показания в Home Assistant.
 
-<img src="docs/images/dashboard.png" alt="Главная панель DISTILLER PRO V1.1.18" width="100%">
+<a href="https://kevinglasser911-tech.github.io/DISTILLER-PRO/demo/"><img src="docs/images/dashboard.png" alt="Нажмите, чтобы открыть интерактивную панель DISTILLER PRO" width="100%"></a>
 
 > Изображения в README получены из веб-интерфейса V1.1.18 с демонстрационными показаниями (имитация API), не с физического контроллера.
 
