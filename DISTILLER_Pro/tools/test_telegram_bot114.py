@@ -88,8 +88,8 @@ int main(){
  TgIncoming114 in;in.update=99;in.message=22;in.command=TG_CMD_STATUS;strcpy(in.callback,"42");
  tgEnqueue(1,0,"alarm");complete(poll,200,in);TgJob alarm=job();assert(alarm.op==TG_NOTIFY114&&!strcmp(alarm.text,"alarm"));complete(alarm,200);assert(!tgBusy);
  // The outgoing cooldown must not delay the interactive acknowledgement or edit.
- tick+=100;tgTask();TgJob ack=job();assert(ack.op==TG_ACK114&&!strcmp(ack.callback,"42"));complete(ack,200);assert(!tgBusy);tick+=100;tgTask();TgJob edit=job();assert(edit.op==TG_PANEL114&&edit.message==22&&!strcmp(edit.text,"panel 2"));complete(edit,400);assert(!tgBusy);tick+=100;tgTask();TgJob fresh=job();assert(fresh.op==TG_PANEL114&&fresh.message==0);complete(fresh,200);assert(!tgBusy);
- tick+=1999;tgTask();assert(!tgBusy);tick+=1;tgTask();poll=job();assert(poll.op==TG_POLL114&&poll.offset==100);complete(poll,200);assert(tgBotOffset114==100);
+ tick+=100;tgTask();TgJob ack=job();assert(ack.op==TG_ACK114&&!strcmp(ack.callback,"42"));complete(ack,200);assert(!tgBusy);tick+=100;tgTask();TgJob edit=job();assert(edit.op==TG_PANEL114&&edit.message==22&&!strcmp(edit.text,"panel 2"));complete(edit,400);assert(!tgBusy);assert(!tgPending114.command);
+ tick+=4999;tgTask();assert(!tgBusy);tick+=1;tgTask();poll=job();assert(poll.op==TG_POLL114&&poll.offset==100);complete(poll,200);assert(tgBotOffset114==100);
  // Failure of poll does not suppress notifications. Failure of notification does not suppress poll.
  tick+=2000;tgTask();poll=job();uint32_t prevNext=tgNext;int last=tgLastCode;complete(poll,-1);assert(!tgBusy&&tgBotNext114==tick+5000&&tgNext==prevNext&&tgLastCode==last);
  tgEnqueue(7,TG_TEST_PLAIN126,"independent");tgTask();auto plain=job();assert(plain.op==TG_NOTIFY114);complete(plain,-1);assert(tgBotNext114==tick+5000);
@@ -116,7 +116,7 @@ int main(){
  tgTask(false);assert(!tgBusy&&!tgJobs&&!tgResults&&network117.owner()==NET_NONE117);
  tick+=5000;tgTask(false);assert(!tgBusy&&!tgJobs);tgTask();poll=job();complete(poll,200);
  tg.mode=3;tgTask();assert(!tgBusy);tg.mode=2;tgTask();assert(!tgBusy);tg.mode=0;tgTask();assert(!tgBusy);
- puts("PASS: scheduler 2s polling, independent retries, alarm priority, callback, edit fallback, flood wait, stale generation, RAM, timezone layout and gateway isolation");}
+ puts("PASS: scheduler 2s polling, independent retries, alarm priority, callback, no duplicate on failed edit, flood wait, stale generation, RAM, timezone layout and gateway isolation");}
 '''
 with tempfile.TemporaryDirectory() as d:
  f=Path(d)/'scheduler.cpp';f.write_text(code);exe=Path(d)/'scheduler';subprocess.run(['g++','-std=c++11','-I',str(root),str(f),'-Wl,-l:libcjson.so.1','-o',str(exe)],check=True);subprocess.run([str(exe)],check=True)

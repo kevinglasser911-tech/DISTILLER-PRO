@@ -46,7 +46,7 @@
 static uint32_t chipId32(){return (uint32_t)ESP.getEfuseMac();}
 static unsigned heapFragmentation(){uint32_t h=ESP.getFreeHeap();return h?100U-(uint32_t)((uint64_t)ESP.getMaxAllocHeap()*100U/h):0;}
 
-#define DISTILLER_FIRMWARE_VERSION "V1.1.21-C3"
+#define DISTILLER_FIRMWARE_VERSION "V1.1.22-C3"
 #define DISTILLER_DEVICE_MODEL "ESP32-C3 Super Mini"
 
 // ESP32-C3 Super Mini: explicit GPIO mapping; avoid boot straps 2/8/9.
@@ -2493,22 +2493,25 @@ static bool tgLocalStamp128(time_t epoch,const char* format,char* out,size_t cap
  int n=snprintf(out,cap,"%s UTC%c%02d:%02d",base,q<0?'-':'+',minutes/60,minutes%60);
  return n>0&&(size_t)n<cap;
 }
+static unsigned wifiPercent122(int rssi){return rssi>=0?0U:rssi>=-50?100U:rssi<=-100?0U:(unsigned)(2*(rssi+100));}
 static void tgPanelText114(uint8_t command,char* out,size_t cap){
  if(!cap)return;
  String text; text.reserve(960);
  const bool menu=command==TG_CMD_MENU, status=command==TG_CMD_STATUS;
  if(menu)text="DISTILLER PRO · Главное меню\nКонтроллер на связи.\nВыберите нужную информацию.";
- if(status){text="DISTILLER PRO · Состояние\nРежим: ";text+=processModes[cfg.processMode<=3?cfg.processMode:0];unsigned long sec=(processElapsed+(processTimerRunning?millis()-processStarted:0UL))/1000UL;char t[40];snprintf(t,sizeof(t),"\nВремя процесса: %02lu:%02lu:%02lu",sec/3600,(sec/60)%60,sec%60);text+=t;}
+ if(status){text="DISTILLER PRO · Состояние\n\nРежим: ";text+=processModes[cfg.processMode<=3?cfg.processMode:0];if(cfg.processMode!=0){unsigned long sec=(processElapsed+(processTimerRunning?millis()-processStarted:0UL))/1000UL;char t[40];snprintf(t,sizeof(t),"\nВремя процесса: %02lu:%02lu:%02lu",sec/3600,(sec/60)%60,sec%60);text+=t;}}
+ bool sensorIssue=false;
  if(status||command==TG_CMD_TEMP){
   text+=status?"\n\nТемпература":"DISTILLER PRO · Температура";unsigned shown=0;
   for(uint8_t c=0;c<3;c++){if(!channelMonitored(c))continue;++shown;text+='\n';text+=channelName(c);text+=": ";uint8_t st=channelUiState(c);
-   if(st>=1&&st<=3&&channelReadOk(c)&&!sensorLink112[c].stale){text+=String(channelTemperature(c),1);text+=" °C · ";text+=st==3?"АВАРИЯ":st==2?"ПРЕДУПРЕЖДЕНИЕ":"Норма";}
-   else text+=st==5?"Ожидание датчика":st==4?"Ошибка чтения":"Нет связи";
+   if(st>=1&&st<=3&&channelReadOk(c)&&!sensorLink112[c].stale){text+=String(channelTemperature(c),1);text+=" °C";if(st==3||st==2){sensorIssue=true;text+=st==3?" · АВАРИЯ":" · ПРЕДУПРЕЖДЕНИЕ";}}
+   else {sensorIssue=true;text+=st==5?"Ожидание датчика":st==4?"Ошибка чтения":"Нет связи";}
   }
-  if(!shown)text+="\nНет активных датчиков";
+  if(!shown){sensorIssue=true;text+="\nНет активных датчиков";}
  }
- if(status||command==TG_CMD_BATTERY){char b[100];batterySummary(b,sizeof(b));text+=status?"\n\nАккумулятор: ":"DISTILLER PRO · Аккумулятор\n";text+=b;}
- if(status||command==TG_CMD_WIFI){text+=status?"\n\nWi-Fi: ":"DISTILLER PRO · Wi-Fi\n";if(homeWifiConnectedNow()){text+=WiFi.SSID();text+="\nIP: ";text+=WiFi.localIP().toString();text+="\nСигнал: ";text+=String(WiFi.RSSI());text+=" dBm";}else text+="Нет подключения";}
+ if(status){text+="\n\nАккумулятор: ";if(batterySensorOk){text+=String(batteryPercent);text+="% · ";text+=String(batteryVoltage,2);text+=" В";if(batteryCritical())text+=" · КРИТИЧЕСКИЙ";else if(batteryLow())text+=" · НИЗКИЙ";}else text+="Нет измерения";}else if(command==TG_CMD_BATTERY){char b[100];batterySummary(b,sizeof(b));text="DISTILLER PRO · Аккумулятор\n";text+=b;}
+ if(status||command==TG_CMD_WIFI){text+=status?"\nWi-Fi: ":"DISTILLER PRO · Wi-Fi\n";if(homeWifiConnectedNow()){int rssi=WiFi.RSSI();if(!status){text+=WiFi.SSID();text+="\nIP: ";text+=WiFi.localIP().toString();text+="\nСигнал: ";}text+=String(wifiPercent122(rssi));text+="%";if(!status){text+=" · ";text+=String(rssi);text+=" dBm";}}else text+="Нет подключения";}
+ if(status){text+="\nСистема: ";text+=sensorIssue||!batterySensorOk||batteryLow()||batteryCritical()||!homeWifiConnectedNow()?"Требует внимания":"В норме";}
  if(command==TG_CMD_EVENTS){text="DISTILLER PRO · Последние события";if(!eventCount)text+="\nЖурнал пуст";for(uint8_t n=0;n<eventCount&&n<3;n++){const EventItem& e=eventData[(eventHead+EVENT_CAPACITY-1-n)%EVENT_CAPACITY];text+="\n\n";text+=e.level==2?"Авария · ":e.level==1?"Внимание · ":"Событие · ";if(e.epoch>=1700000000UL){time_t ts=(time_t)e.epoch;char stamp[48];if(tgLocalStamp128(ts,"%d.%m %H:%M",stamp,sizeof(stamp))){text+=stamp;text+='\n';}}else {text+=e.boot==eventBoot?"После запуска\n":"До перезапуска\n";}text+=e.text;}}
  if(command==TG_CMD_INFO){text="DISTILLER PRO · Об устройстве\nПрошивка: ";text+=DISTILLER_FIRMWARE_VERSION;text+="\nПлата: ";text+=DISTILLER_DEVICE_MODEL;unsigned long sec=millis()/1000UL;char t[64];snprintf(t,sizeof(t),"\nВремя работы: %lu д %02lu:%02lu:%02lu",sec/86400,(sec/3600)%24,(sec/60)%60,sec%60);text+=t;}
  if(status||command==TG_CMD_TEMP||command==TG_CMD_BATTERY||command==TG_CMD_WIFI||command==TG_CMD_INFO||command==TG_CMD_EVENTS){time_t now=time(nullptr);char stamp[48];if(tgLocalStamp128(now,"%H:%M:%S",stamp,sizeof(stamp))){text+="\n\nОбновлено: ";text+=stamp;}}
@@ -3525,9 +3528,9 @@ static void uiBegin282(){
   slot->bodyLen=!slot->cached?sizeof(DISTILLER_PRO_WEB_PAGE_GZIP):0;
   int n;
   if(slot->cached){
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.21\r\n\r\n",DISTILLER_WEB_ETAG);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.22\r\n\r\n",DISTILLER_WEB_ETAG);
   }else{
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.21\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.22\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
   }
   if(n<=0||size_t(n)>=sizeof(slot->header)){slot->client=WiFiClient();return;}
   slot->headerLen=size_t(n);slot->cursor.begin(millis());slot->active=true;
@@ -4023,7 +4026,7 @@ void setup() {
   const esp_reset_reason_t reset=esp_reset_reason();
   const bool crash=reset==ESP_RST_PANIC||reset==ESP_RST_INT_WDT||reset==ESP_RST_TASK_WDT||reset==ESP_RST_WDT;
   const uint32_t previousStage=(bootTraceMagic==BOOT_TRACE_MAGIC)?bootTraceStage:0;previousStage117=previousStage;resetCode117=(uint8_t)reset;recordBoot117(resetCode117,previousStage);
-  Serial.printf("DISTILLER PRO V1.1.21 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
+  Serial.printf("DISTILLER PRO V1.1.22 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
   bootStage(1,"AP only");
   const bool radioOnly=reset==ESP_RST_SW && radioTestRequest==RADIO_TEST_MAGIC;
   radioTestRequest=0;
