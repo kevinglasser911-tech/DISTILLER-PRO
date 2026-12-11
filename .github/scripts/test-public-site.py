@@ -36,7 +36,18 @@ with sync_playwright() as p:
         page.close()
     # Test the actual installer code using a controlled catalog; no serial device.
     page=browser.new_page()
-    page.route('https://installer.test/**',lambda route: route.fulfill(status=200,content_type='text/html',body=(root/'docs/install/index.html').read_text()) if route.request.url.endswith('/') else route.fulfill(status=200,content_type='application/javascript',body=(root/'docs/install/installer.js').read_text()) if 'installer.js' in route.request.url else route.fulfill(status=200,content_type='application/json',body=json.dumps({'versions':[{'tag':'V1.1.22','version':'1.1.22','size':4194304,'sha256':'a'*64,'manifest':'firmware/V1.1.22/manifest.json','bin':'firmware/V1.1.22/DISTILLER_Pro.factory.bin'},{'tag':'V1.1.28','version':'1.1.28','size':4194304,'sha256':'b'*64,'manifest':'firmware/V1.1.28/manifest.json','bin':'firmware/V1.1.28/DISTILLER_Pro.factory.bin'}]}) if 'versions.json' in route.request.url else route.fulfill(status=200,body=''))
+    def installer_route(route):
+        url=route.request.url
+        if url.endswith('/'):
+            route.fulfill(status=200,content_type='text/html',body=(root/'docs/install/index.html').read_text())
+        elif 'installer.js' in url:
+            route.fulfill(status=200,content_type='application/javascript',body=(root/'docs/install/installer.js').read_text())
+        elif 'versions.json' in url:
+            versions=[{'tag':f'V{v}','version':v,'size':4194304,'sha256':c*64,'manifest':f'firmware/V{v}/manifest.json','bin':f'firmware/V{v}/DISTILLER_Pro.factory.bin'} for v,c in [('1.1.22','a'),('1.1.28','b')]]
+            route.fulfill(status=200,content_type='application/json',body=json.dumps({'versions':versions}))
+        else:
+            route.fulfill(status=200,body='')
+    page.route('https://installer.test/**',installer_route)
     page.route('https://unpkg.com/**',lambda route:route.fulfill(status=200,content_type='application/javascript',body="customElements.define('esp-web-install-button',class extends HTMLElement{});"))
     page.goto('https://installer.test/')
     page.wait_for_function("document.getElementById('versions').value==='V1.1.28'")
