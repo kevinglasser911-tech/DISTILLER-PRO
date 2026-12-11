@@ -1,0 +1,56 @@
+name: Build and publish exact V1.1.22 USB image
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/factory-v122.yml']
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: factory-v122
+  cancel-in-progress: false
+jobs:
+  factory:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch immutable published inputs
+        run: |
+          set -euo pipefail
+          mkdir -p template original output
+          gh release download V1.1.21 --repo "$GITHUB_REPOSITORY" --pattern DISTILLER_Pro.factory.bin --dir template
+          gh release download V1.1.22 --repo "$GITHUB_REPOSITORY" --pattern DISTILLER_Pro.ino.bin --dir original
+      - name: Construct and verify exact original application in factory image
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/factory_v122.py template/DISTILLER_Pro.factory.bin original/DISTILLER_Pro.ino.bin output/DISTILLER_Pro.factory.bin | tee output/BUILD-INFO.txt
+          (cd output && sha256sum DISTILLER_Pro.factory.bin > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DISTILLER-PRO-V1.1.22-exact-factory
+          path: output/
+          if-no-files-found: error
+      - name: Add factory BIN without replacing any released file
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/V1.1.22" > /tmp/release.json
+          jq -e '(.draft|not) and (.prerelease|not) and any(.assets[]; .name=="DISTILLER_Pro.ino.bin" and .digest=="sha256:261aa2f1ef05c2c9ac23231371e40725d7a0278fcaf6e0bec1b0fb139091ea44")' /tmp/release.json >/dev/null
+          if jq -e 'any(.assets[]; .name=="DISTILLER_Pro.factory.bin")' /tmp/release.json >/dev/null; then
+            mkdir -p existing
+            gh release download V1.1.22 --repo "$GITHUB_REPOSITORY" --pattern DISTILLER_Pro.factory.bin --dir existing
+            cmp existing/DISTILLER_Pro.factory.bin output/DISTILLER_Pro.factory.bin
+          else
+            gh release upload V1.1.22 output/DISTILLER_Pro.factory.bin --repo "$GITHUB_REPOSITORY"
+          fi
+          mkdir -p published
+          gh release download V1.1.22 --repo "$GITHUB_REPOSITORY" --pattern DISTILLER_Pro.factory.bin --dir published
+          cmp published/DISTILLER_Pro.factory.bin output/DISTILLER_Pro.factory.bin
+      - name: Refresh web installer
+        run: gh workflow run web-installer.yml --repo "$GITHUB_REPOSITORY" --ref main
