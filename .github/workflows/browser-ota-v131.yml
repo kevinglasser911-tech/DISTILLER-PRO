@@ -25,6 +25,7 @@ jobs:
       - name: Verify native TFT, hardware and night settings
         run: |
           python3 DISTILLER_Pro/tools/test_browser_ota131.py
+          python3 DISTILLER_Pro/tools/test_browser_flow131.py
           python3 DISTILLER_Pro/tools/test_tft_font130.py
           python3 DISTILLER_Pro/tools/test_tft_night.py
           python3 DISTILLER_Pro/tools/test_v113_tft_hardware.py

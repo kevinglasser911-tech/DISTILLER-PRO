@@ -1,6 +1,6 @@
 from pathlib import Path
 import os,json
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright,expect
 root=Path(__file__).resolve().parents[2]
 html=(root/'docs/demo/index.html').read_text()
 with sync_playwright() as p:
@@ -31,7 +31,7 @@ with sync_playwright() as p:
         assert page.evaluate("fetch('/api/ota/online',{method:'POST',body:new URLSearchParams({action:'install'})}).then(r=>r.status)")==403
         page.evaluate('showSetting(9)')
         page.locator('#onlineCheck').click()
-        page.wait_for_function("document.getElementById('onlineNotice').textContent.includes('У вас актуальная версия')")
+        expect(page.locator('#onlineNotice')).to_contain_text('У вас актуальная версия',timeout=15000)
         assert page.locator('#onlineInstall').is_disabled()
         assert page.locator('#onlineVersion').inner_text()=='V1.1.31-C3'
         assert page.evaluate("fetch('https://example.com').then(r=>r.status)")==403
