@@ -30,7 +30,7 @@ static void onlineSample115(){}
 static bool onlineTransient(){return onlineHttpStatus==0;}
 static void onlineText(char* dst,size_t n,const char* s){snprintf(dst,n,"%s",s);}
 static void onlineFailure(char* dst,size_t n){onlineText(dst,n,"rate limited");}
-static int* onlineOpen(const String& url,int64_t& len){++calls;cursor=0;paused=false;if(url.find("/releases/latest")!=std::string::npos){if(fallback)body="{\"v\":4}";}else assert(url.find("per_page=8")!=std::string::npos);if(limited){onlineHttpStatus=429;return nullptr;}onlineHttpStatus=200;len=body.size();static int c;return &c;}
+static int* onlineOpen(const String& url,int64_t& len){++calls;cursor=0;paused=false;if(url.find("/releases/latest")!=std::string::npos){if(fallback||lowRam)body="{\"v\":4}";}else assert(url.find("per_page=8")!=std::string::npos);if(limited){onlineHttpStatus=429;return nullptr;}onlineHttpStatus=200;len=body.size();static int c;return &c;}
 static bool esp_http_client_is_complete_data_received(int*){return cursor==body.size();}
 static int esp_http_client_read(int*,char* dst,size_t cap){if(alwaysZero)return 0;if(pauseRead&&!paused){paused=true;return -ESP_ERR_HTTP_EAGAIN;}size_t n=std::min((size_t)17,std::min(cap,body.size()-cursor));memcpy(dst,body.data()+cursor,n);cursor+=n;return (int)n;}
 static void onlineClose(int*){}
