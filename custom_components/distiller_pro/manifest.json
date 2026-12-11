@@ -1,0 +1,14 @@
+{
+  "domain": "distiller_pro",
+  "name": "DISTILLER PRO",
+  "version": "0.2.0",
+  "config_flow": true,
+  "documentation": "https://github.com/kevinglasser911-tech/DISTILLER-PRO/tree/beta-hacs-v1.1.25",
+  "issue_tracker": "https://github.com/kevinglasser911-tech/DISTILLER-PRO/issues",
+  "codeowners": [
+    "@kevinglasser911-tech"
+  ],
+  "iot_class": "local_polling",
+  "integration_type": "device",
+  "requirements": []
+}

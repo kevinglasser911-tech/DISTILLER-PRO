@@ -1,0 +1,21 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "DISTILLER PRO",
+        "description": "Open http://CONTROLLER_IP/ha, enable the API and copy the key.",
+        "data": {
+          "host": "Controller IP",
+          "api_key": "API key"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Controller unavailable or incompatible firmware",
+      "invalid_auth": "API key rejected"
+    },
+    "abort": {
+      "already_configured": "Controller is already configured"
+    }
+  }
+}

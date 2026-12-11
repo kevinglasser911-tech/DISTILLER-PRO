@@ -46,7 +46,7 @@
 static uint32_t chipId32(){return (uint32_t)ESP.getEfuseMac();}
 static unsigned heapFragmentation(){uint32_t h=ESP.getFreeHeap();return h?100U-(uint32_t)((uint64_t)ESP.getMaxAllocHeap()*100U/h):0;}
 
-#define DISTILLER_FIRMWARE_VERSION "V1.1.22-C3"
+#define DISTILLER_FIRMWARE_VERSION "V1.1.25-C3"
 #define DISTILLER_DEVICE_MODEL "ESP32-C3 Super Mini"
 
 // ESP32-C3 Super Mini: explicit GPIO mapping; avoid boot straps 2/8/9.
@@ -1063,6 +1063,7 @@ void handleSettingsReset() {
     webServer.send(400, "application/json", "{\"ok\":false,\"error\":\"Не подтверждён сброс\"}"); return;
   }
   if(onlineOtaBusy || cfg.processMode!=0 || tgBusy || wifiTrial || webWifiScanStarted){webServer.send(409,"application/json","{\"ok\":false,\"error\":\"Остановите процесс и дождитесь завершения сетевых операций\"}");return;}
+  {Preferences local; if(!local.begin("dp30-ha",false)){webServer.send(500,"application/json","{\"ok\":false,\"error\":\"Не удалось открыть настройки HACS\"}");return;}bool erased=local.clear();local.end();if(!erased){webServer.send(500,"application/json","{\"ok\":false,\"error\":\"Не удалось удалить ключ HACS\"}");return;}}
   if(!safeClear281()){webServer.send(500,"application/json","{\"ok\":false,\"error\":\"Не удалось удалить страховочную копию\"}");return;}
   WifiStore emptyWifi={};if(!syncWifiMirror(emptyWifi)){webServer.send(500,"application/json","{\"ok\":false,\"error\":\"Ошибка очистки резервных настроек Wi-Fi\"}");return;}
   for(int i=0;i<EEPROM_SIZE;i++) EEPROM.write(i,0xFF);
@@ -3528,9 +3529,9 @@ static void uiBegin282(){
   slot->bodyLen=!slot->cached?sizeof(DISTILLER_PRO_WEB_PAGE_GZIP):0;
   int n;
   if(slot->cached){
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.22\r\n\r\n",DISTILLER_WEB_ETAG);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.25-beta.1\r\n\r\n",DISTILLER_WEB_ETAG);
   }else{
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.22\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.25-beta.1\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
   }
   if(n<=0||size_t(n)>=sizeof(slot->header)){slot->client=WiFiClient();return;}
   slot->headerLen=size_t(n);slot->cursor.begin(millis());slot->active=true;
@@ -4026,7 +4027,7 @@ void setup() {
   const esp_reset_reason_t reset=esp_reset_reason();
   const bool crash=reset==ESP_RST_PANIC||reset==ESP_RST_INT_WDT||reset==ESP_RST_TASK_WDT||reset==ESP_RST_WDT;
   const uint32_t previousStage=(bootTraceMagic==BOOT_TRACE_MAGIC)?bootTraceStage:0;previousStage117=previousStage;resetCode117=(uint8_t)reset;recordBoot117(resetCode117,previousStage);
-  Serial.printf("DISTILLER PRO V1.1.22 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
+  Serial.printf("DISTILLER PRO V1.1.25-beta.1 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
   bootStage(1,"AP only");
   const bool radioOnly=reset==ESP_RST_SW && radioTestRequest==RADIO_TEST_MAGIC;
   radioTestRequest=0;

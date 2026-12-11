@@ -1,0 +1,21 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "DISTILLER PRO",
+        "description": "Откройте http://IP_КОНТРОЛЛЕРА/ha, включите API и скопируйте ключ. Введите локальный IPv4 и ключ.",
+        "data": {
+          "host": "IP контроллера",
+          "api_key": "Ключ API"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Контроллер недоступен или несовместимая прошивка",
+      "invalid_auth": "Ключ API отклонён"
+    },
+    "abort": {
+      "already_configured": "Контроллер уже добавлен"
+    }
+  }
+}
