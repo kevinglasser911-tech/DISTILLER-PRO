@@ -1,0 +1,57 @@
+name: V1.1.31 Browser OTA and TFT — manual test only
+on:
+  push:
+    branches: [browser-ota-v1.1.31-test]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/browser-ota-v1.1.31-test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm unrelated control and network modules unchanged
+        run: git diff --exit-code a0a7b0de6f0594f213adc2473ff66e362eb4c716 -- DISTILLER_Pro/ha_mqtt.h DISTILLER_Pro/telegram_notify.h DISTILLER_Pro/telegram_bot114.h DISTILLER_Pro/verified_eeprom119.h custom_components version.json
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y libcjson1
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+      - name: Verify native TFT, hardware and night settings
+        run: |
+          python3 DISTILLER_Pro/tools/test_browser_ota131.py
+          python3 DISTILLER_Pro/tools/test_tft_font130.py
+          python3 DISTILLER_Pro/tools/test_tft_night.py
+          python3 DISTILLER_Pro/tools/test_v113_tft_hardware.py
+      - name: Generate and test all menus and TFT preview
+        run: |
+          python3 DISTILLER_Pro/tools/build_web.py
+          python3 DISTILLER_Pro/tools/check_web_versions.py
+          python3 DISTILLER_Pro/tools/test_hacs_only_beta.py
+          python3 .github/scripts/build-demo.py
+          python3 .github/scripts/test-public-site.py
+          python3 .github/scripts/test-tft-menus130.py
+          export CHROMIUM_PATH="$(python3 -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
+          python3 DISTILLER_Pro/tools/test_setup_web122.py
+          python3 DISTILLER_Pro/tools/test_telegram.py
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: '1.2.2'
+      - run: bash .github/scripts/install-stable-toolchain.sh
+      - name: Compile and validate test firmware
+        run: |
+          bash .github/scripts/build-stable.sh
+          mkdir package
+          cp build/DISTILLER_Pro.ino.bin package/DISTILLER-PRO-V1.1.31-C3-test.bin
+          cp BROWSER_OTA_V131_RU.md package/
+          (cd package && sha256sum DISTILLER-PRO-V1.1.31-C3-test.bin > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DISTILLER-PRO-V1.1.31-browser-OTA-manual-test
+          path: package/
+          if-no-files-found: error
