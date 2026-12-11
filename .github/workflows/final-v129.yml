@@ -1,0 +1,112 @@
+name: V1.1.29 — stable release without beta labels
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/final-v129.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-v129
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm version-only scope
+        run: python3 .github/scripts/check-v129-scope.py
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libcjson1
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+      - name: Generate web and demo, verify version consistency
+        run: |
+          python3 DISTILLER_Pro/tools/build_web.py
+          python3 DISTILLER_Pro/tools/check_web_versions.py
+          python3 DISTILLER_Pro/tools/test_hacs_only_beta.py
+          python3 .github/scripts/build-demo.py
+          python3 .github/scripts/test-public-site.py
+          export CHROMIUM_PATH="$(python3 -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
+          python3 DISTILLER_Pro/tools/test_setup_web122.py
+          python3 DISTILLER_Pro/tools/test_telegram.py
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: '1.2.2'
+      - name: Install pinned toolchain
+        run: bash .github/scripts/install-stable-toolchain.sh
+      - name: Compile stable app and factory, validate actual images
+        run: |
+          bash .github/scripts/build-stable.sh
+          mkdir package
+          cp build/DISTILLER_Pro.ino.bin build/DISTILLER_Pro.factory.bin build/SHA256SUMS.txt build/BUILD-INFO.txt package/
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0,'.github/scripts')
+          from factory_v128 import image_end
+          from web_factory import validate
+          app=Path('package/DISTILLER_Pro.ino.bin').read_bytes()
+          factory=Path('package/DISTILLER_Pro.factory.bin').read_bytes()
+          image_end(app)
+          validate(factory,'V1.1.29',app)
+          assert b'V1.1.28-beta.1' not in app
+          print('PASS: ESP checksum, appended SHA-256, app matches factory; no old beta marker')
+          PY
+          python3 DISTILLER_Pro/tools/make_release_manifest.py package/DISTILLER_Pro.ino.bin --tag V1.1.29 --channel stable --notes "Final Stability: обновлена маркировка версии, без изменений логики." --output version.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DISTILLER-PRO-V1.1.29-verified
+          path: |
+            package/
+            version.json
+            DISTILLER_Pro/distiller_pro_web_page.h
+            docs/demo/index.html
+          if-no-files-found: error
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: DISTILLER-PRO-V1.1.29-verified
+      - name: Publish only verified immutable build
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          if gh release view V1.1.29 >/dev/null 2>&1; then
+            echo "Release already exists; refusing overwrite"
+            exit 1
+          fi
+          (cd package && sha256sum -c SHA256SUMS.txt)
+          python3 .github/scripts/web_factory.py verify package/DISTILLER_Pro.factory.bin --tag V1.1.29 --app package/DISTILLER_Pro.ino.bin
+          python3 DISTILLER_Pro/tools/check_web_versions.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add DISTILLER_Pro/distiller_pro_web_page.h docs/demo/index.html version.json
+          git commit -m "Synchronize generated V1.1.29 stable assets"
+          git push origin HEAD:main
+          git archive --format=zip -o package/DISTILLER_PRO_V1_1_29_SOURCE.zip HEAD
+          gh release create V1.1.29 package/* --target "$(git rev-parse HEAD)" --title "V1.1.29 — Final Stability" --notes-file RELEASE_V1.1.29.md --draft
+          mkdir -p /tmp/verify-release
+          gh release download V1.1.29 --pattern '*.bin' --dir /tmp/verify-release
+          cmp package/DISTILLER_Pro.ino.bin /tmp/verify-release/DISTILLER_Pro.ino.bin
+          cmp package/DISTILLER_Pro.factory.bin /tmp/verify-release/DISTILLER_Pro.factory.bin
+          gh release edit V1.1.29 --draft=false --latest
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = V1.1.29
+          gh workflow run web-installer.yml --repo "$GITHUB_REPOSITORY" --ref main

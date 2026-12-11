@@ -19,11 +19,11 @@
 
 </div>
 
-## V1.1.28 — Final Stability
+## V1.1.29 — Final Stability
 
-[Скачать OTA](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.28/DISTILLER_Pro.ino.bin) · [Скачать полный USB BIN](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.28/DISTILLER_Pro.factory.bin) · [Home Assistant 0.2.2](https://github.com/kevinglasser911-tech/DISTILLER-PRO-HA/releases/tag/v0.2.2)
+[Скачать OTA](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.29/DISTILLER_Pro.ino.bin) · [Скачать полный USB BIN](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.29/DISTILLER_Pro.factory.bin) · [Home Assistant 0.2.2](https://github.com/kevinglasser911-tech/DISTILLER-PRO-HA/releases/tag/v0.2.2)
 
-BIN совпадает с проверенной сборкой V1.1.28. Встроенная подпись WEB beta.1 сохранена для идентичности образа. [Проверки и ограничения](RELEASE_V1.1.28.md).
+Новая сборка без подписи Beta; функциональность V1.1.28 сохранена. [Изменения и ограничения](RELEASE_V1.1.29.md).
 
 ## Возможности
 
@@ -229,7 +229,7 @@ BIN совпадает с проверенной сборкой V1.1.28. Вст�
 1. Установите [Arduino IDE 2.x](https://www.arduino.cc/en/software).
 2. В «Файл → Настройки» добавьте адрес менеджера плат: `https://espressif.github.io/arduino-esp32/package_esp32_index.json`.
 3. Установите пакет esp32 by Espressif Systems версии 3.2.1 в менеджере плат.
-4. В менеджере библиотек установите Adafruit GFX Library, Adafruit ST7735 and ST7789 Library, U8g2_for_Adafruit_GFX, OneWire, DallasTemperature, PubSubClient 2.8 и предлагаемые зависимости.
+4. В менеджере библиотек установите Adafruit GFX Library, Adafruit ST7735 and ST7789 Library, U8g2_for_Adafruit_GFX, OneWire, DallasTemperature и предлагаемые зависимости.
 5. Скачайте и полностью распакуйте исходники из [релизов](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases). Откройте `DISTILLER_Pro/DISTILLER_Pro.ino`.
 6. Выберите плату ESP32C3 Dev Module, COM-порт и параметры ниже; нажмите «Проверить», затем «Загрузить».
 

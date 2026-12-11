@@ -1,8 +1,5 @@
 name: Final V1.1.28 — promote tested BIN and synchronize site
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/final-v128.yml', '.github/scripts/test-public-site.py', '.github/scripts/build-demo.py', 'docs/demo/mock.js', 'docs/demo/decor.json']
   workflow_dispatch:
 permissions:
   contents: read
