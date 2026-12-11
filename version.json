@@ -1,10 +1,10 @@
 {
   "project": "DISTILLER PRO",
   "board": "ESP32-C3",
-  "version": "1.1.28",
+  "version": "1.1.29",
   "channel": "stable",
   "available": true,
-  "firmware": "https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.28/DISTILLER_Pro.ino.bin",
-  "sha256": "3ca9919933790de899b1aaf8ebe2eda049e67586d8b75a6215fe8f45dae7b127",
-  "changelog": "Final Stability: локальный Home Assistant, Telegram, Wi-Fi, OTA."
+  "firmware": "https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.29/DISTILLER_Pro.ino.bin",
+  "sha256": "daf1ea3ad7b28d714020287c3c5be7f64d48470a51e78f4c523195bb9a6092a5",
+  "changelog": "Final Stability: обновлена маркировка версии, без изменений логики."
 }
