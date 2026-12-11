@@ -18,6 +18,8 @@ jobs:
       - name: Confirm unrelated firmware modules unchanged
         run: |
           git diff --exit-code e9fd9b06dd50b8d3076d995a54d4a033ba6e18b9 -- DISTILLER_Pro/telegram_bot114.h DISTILLER_Pro/online_ota.h DISTILLER_Pro/ota_update.h DISTILLER_Pro/reliability.h DISTILLER_Pro/sensor_link112.h version.json docs/install docs/demo
+      - name: Install host Telegram parser test dependency
+        run: sudo apt-get update && sudo apt-get install -y libcjson1
       - name: Validate generated web and HACS contract
         run: |
           python3 -m compileall -q custom_components
