@@ -11,14 +11,14 @@
 // Never erase or truncate an existing record. Only commit modified bytes.
 template<size_t Capacity> class VerifiedEeprom119 {
  uint8_t data_[Capacity];
- bool ready_=false, dirty_=false;
+ bool ready_=false, dirty_=false, readbackBlocked_=false;
  esp_err_t error_=ESP_OK;
  const char* stage_="idle";
  bool fail(const char* stage,esp_err_t e){stage_=stage;error_=e;return false;}
  bool bounds(int at,size_t len)const{return ready_&&at>=0&&(size_t)at<=Capacity&&len<=Capacity-(size_t)at;}
  public:
  bool begin(size_t size){
-  ready_=false;dirty_=false;error_=ESP_OK;stage_="open";
+  ready_=false;dirty_=false;readbackBlocked_=false;error_=ESP_OK;stage_="open";
   if(size!=Capacity)return fail("size",ESP_ERR_INVALID_SIZE);
   memset(data_,0xff,Capacity);
   nvs_handle_t h;esp_err_t e=nvs_open("eeprom",NVS_READONLY,&h);
@@ -35,6 +35,7 @@ template<size_t Capacity> class VerifiedEeprom119 {
  }
  bool commit(){
   if(!ready_)return fail("not ready",ESP_ERR_INVALID_STATE);
+  if(readbackBlocked_)return fail("readback blocked until reboot",ESP_ERR_NVS_NOT_FOUND);
   if(!dirty_){error_=ESP_OK;stage_="unchanged";return true;}
   // Allocate before changing persistent data; failure cannot leave a half-checked write.
   std::unique_ptr<uint8_t[]> verify(new(std::nothrow) uint8_t[Capacity]);
@@ -50,7 +51,7 @@ template<size_t Capacity> class VerifiedEeprom119 {
   e=nvs_commit(h);nvs_close(h);if(e!=ESP_OK)return fail("commit",e);
   e=nvs_open("eeprom",NVS_READONLY,&h);if(e!=ESP_OK)return fail("reopen",e);
   n=Capacity;e=nvs_get_blob(h,"eeprom",verify.get(),&n);nvs_close(h);
-  if(e!=ESP_OK)return fail("readback",e);
+  if(e!=ESP_OK){if(e==ESP_ERR_NVS_NOT_FOUND)readbackBlocked_=true;return fail("readback",e);}
   if(n!=Capacity||memcmp(data_,verify.get(),Capacity))return fail("verify",ESP_FAIL);
   dirty_=false;error_=ESP_OK;stage_="verified";return true;
  }
@@ -61,4 +62,5 @@ template<size_t Capacity> class VerifiedEeprom119 {
  esp_err_t error()const{return error_;}
  const char* stage()const{return stage_;}
  bool dirty()const{return dirty_;}
+ bool readbackBlocked()const{return readbackBlocked_;}
 };

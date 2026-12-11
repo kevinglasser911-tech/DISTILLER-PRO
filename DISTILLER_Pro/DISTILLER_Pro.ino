@@ -46,7 +46,7 @@
 static uint32_t chipId32(){return (uint32_t)ESP.getEfuseMac();}
 static unsigned heapFragmentation(){uint32_t h=ESP.getFreeHeap();return h?100U-(uint32_t)((uint64_t)ESP.getMaxAllocHeap()*100U/h):0;}
 
-#define DISTILLER_FIRMWARE_VERSION "V1.1.25-C3"
+#define DISTILLER_FIRMWARE_VERSION "V1.1.26-C3"
 #define DISTILLER_DEVICE_MODEL "ESP32-C3 Super Mini"
 
 // ESP32-C3 Super Mini: explicit GPIO mapping; avoid boot straps 2/8/9.
@@ -239,359 +239,79 @@ static const int WIFI_STORE_ADDR = 128;
 static const int FONT_STORE_ADDR = 240;
 static const uint32_t WIFI_STORE_MAGIC = 0x57494632UL;
 static bool validWifiStore(const WifiStore& ws);
-static bool syncWifiMirror(const WifiStore& ws);
-uint8_t displayFontChoice = 0;
-struct WebPrefsStore { uint32_t magic; uint8_t displaySensorCount; uint8_t dashboardVisibleMask; uint8_t dashboardOrder[5]; uint8_t primaryChannel; uint8_t smartOrder; };
-static_assert(sizeof(WebPrefsStore)<=20,"WebPrefs must not overlap display settings");
-uint8_t displaySensorCount = 3;
-uint8_t displayPrimaryChannel = 0;  // 0: первый найденный, 1..3: закрепить канал при одном датчике
-// TFT 320x240 ST7789 не имеет управляемого GPIO подсветки в этой схеме.
-// Яркость и сон регулируют цвет пикселей; физическая подсветка остаётся включена.
-static const uint32_t DISPLAY_PREFS_MAGIC = 0x44535036UL;
-static const int DISPLAY_PREFS_ADDR = 468; // 468..487 внутри EEPROM 512, после WEB 448..459
-struct DisplayPrefsStore {
-  uint32_t magic;
-  uint8_t theme, accent, layout, brightness, autoDim, sleepCode, returnCode;
-  uint8_t showIp, showWifi, showBattery, showTimer, blinkAlarm, animations;
-};
-DisplayPrefsStore screenCfg = {DISPLAY_PREFS_MAGIC, 0,0,0,0,0,0,2,1,1,1,1,1,0}; // autoDim off for new/reset settings; preserve stored preferences
-// 488..495 was unused. Preserve all old offsets and full255 backup size.
-static const int TFT_NIGHT_ADDR=488;
-static TftNightPrefs tftNight={TFT_NIGHT_MAGIC,0,22,7,0};
-static bool tftNightActive=false;
-static uint8_t effectiveTftTheme(){return tftNightActive?1:screenCfg.theme;}
-unsigned long lastUiActivity = 0;
-bool screenBlanked = false;
-bool screenAutoDim = false;
-int8_t shownScreenDim = -1;
-
-uint8_t dashboardVisibleMask = 0x3F; // sensors, network, battery, process, analytics, self-diagnostics
-uint8_t dashboardOrder[6] = {5,0,3,2,1,4};
-void resetDashboardPrefs() { dashboardVisibleMask = 0x3F; const uint8_t defaults[6]={5,0,3,2,1,4}; memcpy(dashboardOrder,defaults,6); }
-
-
-// Настройки аккумулятора хранятся в свободном диапазоне EEPROM 360..383.
-static const uint32_t BATTERY_PREFS_MAGIC = 0x42545432UL;
-// Previously unused EEPROM bytes, preserved by full255 backups. Old firmware ignores them.
-static const int BATTERY_CAL_DATE_ADDR=376;
-struct BatteryCalDate {uint32_t magic,epoch;};
-static const uint32_t BATTERY_CAL_DATE_MAGIC=0x42434432UL;
-BatteryPrefsStore batteryCfg = {BATTERY_PREFS_MAGIC, 1.0f, 3.30f, 1, {0,0,0}};
-
-struct Sensor3Store {
-  uint32_t magic;
-  uint8_t address[8];
-  char name[25];
-  float warning;
-  float alarm;
-  float offset;
-};
-Sensor3Store sensor3Cfg;
-static_assert(sizeof(Settings)<=WIFI_STORE_ADDR,"Settings overlap Wi-Fi");
-static_assert(WIFI_STORE_ADDR+sizeof(WifiStore)<=FONT_STORE_ADDR,"Wi-Fi overlap font");
-static_assert(AP_PREFS_ADDR+sizeof(ApPrefsStore)<=BATTERY_PREFS_ADDR,"AP overlap battery");
-static_assert(BATTERY_PREFS_ADDR+sizeof(BatteryPrefsStore)<=BATTERY_CAL_DATE_ADDR,"Battery overlap date");
-static_assert(BATTERY_CAL_DATE_ADDR+sizeof(BatteryCalDate)<=SENSOR3_STORE_ADDR,"Battery date overlap sensor3");
-static_assert(SENSOR3_STORE_ADDR+sizeof(Sensor3Store)<=WEB_PREFS_ADDR,"Sensor3 overlap web");
-static_assert(WEB_PREFS_ADDR+sizeof(WebPrefsStore)<=DISPLAY_PREFS_ADDR,"Web overlap TFT");
-static_assert(DISPLAY_PREFS_ADDR+sizeof(DisplayPrefsStore)<=TFT_NIGHT_ADDR,"TFT overlap night");
-static_assert(TFT_NIGHT_ADDR+sizeof(TftNightPrefs)<=THIRD_MONITOR_PREF_ADDR,"Night overlap monitor");
-
-struct LegacySettings {
-  uint32_t magic;
-  uint8_t address1[8];
-  uint8_t address2[8];
-  char name1[25];
-  char name2[25];
-  float alarm1;
-  float alarm2;
-};
-
-// ---------- ТЕМПЕРАТУРЫ ----------
-float temp1 = DEVICE_DISCONNECTED_C;
-float temp2 = DEVICE_DISCONNECTED_C;
-float temp3 = DEVICE_DISCONNECTED_C;
-bool sensor1Found = false;
-bool sensor2Found = false;
-bool sensor3Found = false;
-bool sensorReadOk[3] = {false,false,false};
-uint8_t sensorReadFailures[3] = {0,0,0};
-static SensorLink112 sensorLink112[3];
-static uint32_t sensorSampleSeq110=0;
-static bool sensorSampleValid110[3]={};
-static float sensorSampleRaw110[3]={NAN,NAN,NAN};
-uint8_t sensorMissingScans[3] = {0,0,0};
-uint8_t detectedSensorCount = 0; // число устройств по свежему поиску OneWire, не кэш DallasTemperature
-unsigned long lastValidRead1 = 0, lastValidRead2 = 0, lastValidRead3 = 0;
-int8_t lastEventState3 = -1;
-// Лимитируем только запись в журнал; счётчик замедлений не подавляется.
-unsigned long lastLoopStallEvent = 0;
-bool loopStallEventWritten = false;
-uint32_t loopLastSlowGapMs = 0;
-static int64_t loopLastSlowAtUs=0;
-static bool loopSlowRecent282(){return loopLastSlowAtUs>0 && esp_timer_get_time()-loopLastSlowAtUs<300000000LL;}
-const char *loopLastSlowSource = "—";
-char loopLastSlowHttpUri[48] = "—";
-// Время компонентов ПРЕДЫДУЩЕГО прохода, чтобы атрибутировать gap следующего.
-uint32_t loopPrevHttpMs = 0, loopPrevWifiMs = 0, loopPrevSensorMs = 0;
-uint32_t loopPrevTelemetryMs = 0, loopPrevMenuMs = 0, loopPrevDisplayMs = 0;
-uint32_t loopPrevDurationMs = 0, loopPrevTelegramMs = 0, loopPrevFlashMs = 0;
-char loopPrevHttpUri[48] = "/";
-unsigned long lastScan = 0;
-unsigned long lastConversion = 0;
-unsigned long conversionStarted = 0;
-bool conversionPending = false;
-bool sensorScanRequested = false;
-
-// ---------- ЭКРАН ----------
-float shownTemp1 = 999.0f;
-float shownTemp2 = 999.0f;
-float shownTemp3 = 999.0f;
-bool shownSensor1 = false;
-bool shownSensor2 = false;
-bool shownChannel1 = false;
-bool shownChannel2 = false;
-int8_t shownState[3] = {-1,-1,-1};
-static bool shownStale112[3]={};
-char shownNames[3][25] = {{0},{0},{0}};
-unsigned long lastDisplay = 0;
-unsigned long shownTimerSecond = 0xFFFFFFFFUL;
-
-// ---------- СТРАНИЦЫ ----------
-enum Page { PAGE_MAIN, PAGE_MENU, PAGE_SUBMENU, PAGE_ALARM, PAGE_OFFSET, PAGE_MODE, PAGE_BATTERY, PAGE_DISPLAY, PAGE_CHANNEL_DETAIL, PAGE_DISPLAY_GROUP, PAGE_DISPLAY_CHOICE, PAGE_TIMER_RESET };
-Page page = PAGE_MAIN;
-DeferredPagePaint deferredPaint = PAINT_NONE;
-uint8_t deferredRow = 0;
-static uint16_t deferredDrawn117=0;
-void queuePaint(DeferredPagePaint kind) { deferredPaint=kind; deferredRow=0; deferredDrawn117=0; }
-
-int menuPosition = 0;
-int alarmChannel = 0;
-int menuTop = 0;
-int submenuPosition = 0;
-int submenuTop = 0;
-uint8_t batteryMenuItem = 0;
-uint8_t displayMenuItem = 0; // 0..3 разделы, 4 сохранить, 5 назад
-uint8_t displayGroup = 0; // оформление / карточки / поведение / индикаторы
-uint8_t displayGroupItem = 0; // 0..3 опции, 4 назад
-uint8_t displayChoiceOption = 0;
-uint8_t displayChoiceItem = 0; // индекс варианта, последний — назад
-uint8_t timerResetChoice = 1; // 0 подтвердить, 1 отменить (безопасное значение)
-bool batteryEditing = false;
-BatteryPrefsStore batteryDraft;
-static uint32_t batteryRevision=1;
-static void resetBatteryMeasurements();
-static bool batteryLow();
-static float batteryCriticalVoltage();
-static bool batteryCritical();
-static void batterySummary(char *out,size_t size);
-static bool commitBatteryPrefs(const BatteryPrefsStore& next,bool calibrated=false);
-uint8_t valueFocus = 0; // 0 = значение, 1 = сохранить, 2 = назад
-bool valueEditing = false;
-float valueDraft = 0;
-uint8_t modeFocus = 0;
-bool modeEditing = false;
-uint8_t modeDraft = 0;
-bool editingWarning = false;
-unsigned long processElapsed = 0;
-unsigned long processStarted = 0;
-
-bool processTimerRunning = false;
-
-// ---------- WEB TELEMETRY: история и журнал в RAM ----------
-// Температуры хранятся в десятых долях градуса: экономия 6 байт на точку.
-// INT16_MIN означает отсутствие корректного измерения.
-struct HistoryPoint { uint32_t seconds; int16_t t1; int16_t t2; int16_t t3; };
-static const int16_t HISTORY_INVALID = INT16_MIN;
-static const uint16_t HISTORY_CAPACITY = 121; // 60 минут при шаге 30 секунд
-static const uint32_t HISTORY_INTERVAL_MS = 30000UL; // без изменения опроса DS18B20
-HistoryPoint historyData[HISTORY_CAPACITY];
-uint16_t historyHead = 0, historyCount = 0;
-static_assert(sizeof(HistoryPoint)==12,"Unexpected history layout");
-static uint32_t historyClockOffset=0;
-static bool historyMounted=false,historyRestored=false,historyWriteFailed=false;
-static uint32_t historySeq=0,historySavedAt=0,historyLastAttempt=0,historyWriteMs=0;
-static uint32_t historyClockSecondsAt(uint32_t now){static uint32_t previous=0;static uint64_t elapsed=0;elapsed+=(uint32_t)(now-previous);previous=now;return historyClockOffset+(uint32_t)(elapsed/1000ULL);}
-static uint32_t historyClockSeconds(){return historyClockSecondsAt(millis());}
-static uint32_t configEpoch=1;
-static uint32_t settingsWriteFailures=0;
-static bool eepromBatch=false;
-// Storage errors are never hidden by a successful RAM-only update. No auto-erase.
-static char storageLastError118[160]="",wifiStorageError118[192]="";
-static esp_err_t storageLastCode119=ESP_OK;
-static void storageNote119(const char* area,esp_err_t err){
-  storageLastCode119=err;
-  nvs_stats_t st={};const esp_err_t stats=nvs_get_stats("nvs",&st);
-  if(stats==ESP_OK)snprintf(storageLastError118,sizeof(storageLastError118),"%s: %s; NVS free=%lu/%lu",area,esp_err_to_name(err),(unsigned long)st.free_entries,(unsigned long)st.total_entries);
-  else snprintf(storageLastError118,sizeof(storageLastError118),"%s: %s; NVS stats: %s",area,esp_err_to_name(err),esp_err_to_name(stats));
-  Serial.println(storageLastError118);
+static esp_err_t readWifiIndependent124(WifiStore& ws){
+  nvs_handle_t h;esp_err_t e=nvs_open("dp26-net",NVS_READONLY,&h);if(e!=ESP_OK)return e;
+  size_t len=sizeof(ws);e=nvs_get_blob(h,"wifi124",&ws,&len);nvs_close(h);
+  if(e==ESP_OK&&(len!=sizeof(ws)||!validWifiStore(ws)))return ESP_ERR_INVALID_SIZE;
+  return e;
 }
-static void storageFailure118(const char* area,esp_err_t err){++settingsWriteFailures;storageNote119(area,err);}
-static void storageReply118(){
-  String msg=String("Ошибка записи Flash. ")+storageLastError118;
-  webServer.send(500,"application/json; charset=utf-8",String("{\"ok\":false,\"error\":\"")+msg+"\"}");
+static bool eraseWifiKey124(const char* key){
+  nvs_handle_t h;esp_err_t e=nvs_open("dp26-net",NVS_READWRITE,&h);
+  if(e!=ESP_OK){storageNote119("dp26-net/open",e);return false;}
+  e=nvs_erase_key(h,key);if(e==ESP_ERR_NVS_NOT_FOUND)e=ESP_OK;else if(e==ESP_OK)e=nvs_commit(h);nvs_close(h);
+  if(e==ESP_OK){e=nvs_open("dp26-net",NVS_READONLY,&h);if(e==ESP_OK){size_t n=0;e=nvs_get_blob(h,key,nullptr,&n);nvs_close(h);if(e==ESP_ERR_NVS_NOT_FOUND)e=ESP_OK;else if(e==ESP_OK)e=ESP_FAIL;}else if(e==ESP_ERR_NVS_NOT_FOUND)e=ESP_OK;}
+  if(e!=ESP_OK)storageNote119("dp26-net/erase verify",e);return e==ESP_OK;
 }
-static bool persistEeprom(){if(eepromBatch)return true;const bool changed=EEPROM.dirty();bool ok=settingsStorageReady && EEPROM.commit();if(ok){if(changed)++configEpoch;}else storageFailure118(EEPROM.stage(),settingsStorageReady?EEPROM.error():ESP_ERR_INVALID_STATE);return ok;}
-// Preserve Preferences key types and names. Report the actual NVS error, and
-// verify after commit. An unchanged field never causes a Flash write.
-static esp_err_t storageString118(nvs_handle_t h,const char* key,const char* next){
-  char value[385];size_t n=sizeof(value);esp_err_t err=nvs_get_str(h,key,value,&n);
-  if(err==ESP_OK&&!strcmp(value,next))return ESP_OK;
-  if(err!=ESP_OK&&err!=ESP_ERR_NVS_NOT_FOUND&&err!=ESP_ERR_NVS_INVALID_LENGTH)return err;
-  err=nvs_set_str(h,key,next);if(err!=ESP_OK)return err;
-  err=nvs_commit(h);if(err!=ESP_OK)return err;
-  n=sizeof(value);err=nvs_get_str(h,key,value,&n);return err!=ESP_OK?err:strcmp(value,next)?ESP_FAIL:ESP_OK;
-}
-static esp_err_t storageTheme118(nvs_handle_t h,uint8_t next){
-  uint8_t value=255;esp_err_t err=nvs_get_u8(h,"theme",&value);
-  if(err==ESP_OK&&value==next)return ESP_OK;
-  if(err!=ESP_OK&&err!=ESP_ERR_NVS_NOT_FOUND)return err;
-  err=nvs_set_u8(h,"theme",next);if(err!=ESP_OK)return err;
-  err=nvs_commit(h);if(err!=ESP_OK)return err;
-  err=nvs_get_u8(h,"theme",&value);return err!=ESP_OK?err:value!=next?ESP_FAIL:ESP_OK;
-}
-static bool finishEepromBatch(){eepromBatch=false;return persistEeprom();}
-static bool checkEepromWrite(uint32_t before){if(before==settingsWriteFailures)return true;webServer.send(500,"application/json; charset=utf-8","{\"ok\":false,\"error\":\"Ошибка записи Flash: значения в RAM могли измениться, проверьте настройки и повторите сохранение\"}");return false;}
-
-static char customTitle[49]="DISTILLER PRO", customSubtitle[65]="Stable", customBuild[33]="", customVersion[25]="";
-static uint8_t webTheme=0;
-static bool titleChanged=true;
-static void loadPersonalization(){
-  Preferences p; if(!p.begin("dp25-ui",true))return;
-  p.getString("title","DISTILLER PRO").toCharArray(customTitle,sizeof(customTitle));
-  p.getString("subtitle","Stable").toCharArray(customSubtitle,sizeof(customSubtitle));
-  p.getString("build","").toCharArray(customBuild,sizeof(customBuild));
-  p.getString("version","").toCharArray(customVersion,sizeof(customVersion));
-  webTheme=p.getUChar("theme",0); if(webTheme>7)webTheme=0; p.end();
-}
-
-unsigned long lastHistorySample = 0;
-float sessionMaxTemp[3] = {NAN,NAN,NAN};
-static uint32_t eventBoot=0, eventRevision=0;
-struct EventItem { uint32_t seconds, epoch, boot; char text[160]; uint8_t level; };
-static const uint8_t EVENT_CAPACITY = 40; // последние события, кольцевой буфер
-EventItem eventData[EVENT_CAPACITY];
-uint8_t eventHead = 0, eventCount = 0;
-int8_t lastEventState1 = -1, lastEventState2 = -1;
-uint8_t lastEventMode = 255;
-
-// Архив сегментов процесса в RAM (последние 8 записей; без RTC время указано от старта ESP).
-struct ProcessRecord { uint32_t startedAt; uint32_t duration; uint8_t mode; float peak1; float peak2; float peak3; };
-static const uint8_t PROCESS_ARCHIVE_CAPACITY = 8;
-ProcessRecord processArchive[PROCESS_ARCHIVE_CAPACITY];
-uint8_t processArchiveHead = 0, processArchiveCount = 0;
-bool processArchiveActive = false;
-uint32_t processArchiveStarted = 0;
-
-float processArchivePeak1 = NAN, processArchivePeak2 = NAN, processArchivePeak3 = NAN;
-
-// V16: архив полных запусков (от первого ненулевого режима до возврата в ожидание).
-struct RunRecord { uint32_t startedAt; uint32_t duration; float peak1; float peak2; float peak3; };
-static const uint8_t RUN_ARCHIVE_CAPACITY = 4;
-RunRecord runArchive[RUN_ARCHIVE_CAPACITY];
-uint8_t runArchiveHead=0, runArchiveCount=0;
-bool runArchiveActive=false;
-uint32_t runArchiveStarted=0;
-float runArchivePeak1=NAN, runArchivePeak2=NAN, runArchivePeak3=NAN;
-
-
-
-// ---------- V16: автоэтапы, Wi-Fi recovery, health ----------
-
-enum AutoStage : uint8_t { STAGE_STANDBY, STAGE_HEATING, STAGE_STABILIZING, STAGE_COLLECTION, STAGE_COOLING, STAGE_SENSOR_WAIT };
-AutoStage autoStage = STAGE_STANDBY;
-AutoStage lastAutoStage = (AutoStage)255;
-float previousStageTemp = NAN;
-unsigned long previousStageSample = 0;
-float stageRateCMin = 0.0f;
-int8_t previousStageSensor = -1;
-uint32_t stageChanges = 0;
-
-uint32_t wifiReconnectCount = 0;
-uint32_t wifiDisconnectCount = 0;
-uint32_t wifiLastConnectedAt = 0;
-uint32_t wifiLastDisconnectedAt = 0;
-unsigned long wifiNextRetryAt = 0;
-uint8_t wifiRetryExponent = 0;
-bool wifiWasConnected = false;
-// Фильтр кратковременных колебаний статуса STA: не считаем Wi-Fi потерянным
-// из-за одиночного WL_DISCONNECTED во время переподключения SDK.
-bool wifiCandidateConnected = false;
-bool wifiStateInitialized = false;
-unsigned long wifiCandidateSince = 0;
-static const uint32_t WIFI_STATE_DEBOUNCE_MS = 3000UL;
-
-bool homeWifiConnectedNow() {
-  if(!wifiStaConfigured && !wifiTrial) return false;
-  const wl_status_t status = WiFi.status();
-  if (status == WL_CONNECTED) {
-    const IPAddress ip=WiFi.localIP();
-    return ip != IPAddress(0,0,0,0) && (!(WiFi.getMode() & WIFI_AP) || ip != WiFi.softAPIP());
+static bool syncWifiMirror(const WifiStore& ws){
+  // Explicit backup restore/reset and verified reboot: maintain both record formats.
+  if(validWifiStore(ws)){
+    if(!storageBlob119("dp26-net","wifi124",&ws,sizeof(ws)))return false;
+    wifiIndependent124=true;
+    if(!storageBlob119("dp26-net","wifi",&ws,sizeof(ws))){++settingsWriteFailures;Serial.println("Legacy Wi-Fi mirror write failed");}
+    return true;
   }
-  return false;
+  // An explicit reset must not resurrect old credentials on next boot.
+  bool legacy=eraseWifiKey124("wifi");bool independent=legacy&&eraseWifiKey124("wifi124");
+  if(independent)wifiIndependent124=false;
+  return independent;
 }
-
-unsigned long loopLastStart = 0;
-uint32_t loopMaxGapMs = 0;
-uint32_t loopSlowCount = 0;
-uint32_t loopOver100=0,loopOver500=0,loopOver1000=0;
-uint32_t loopCount = 0;
-uint32_t loopMaxDurationMs = 0;
-unsigned long loopCurrentStart = 0;
-// Диагностика длительности участков loop(): только измерение времени, без изменения логики.
-uint32_t loopMaxWebMs = 0;
-uint32_t loopMaxHttpClientMs = 0;
-static uint32_t jsonQueued115=0,jsonAborted115=0,jsonBusy115=0,jsonBuildMax115=0;
-// Separate first-page transfers from cheap revalidation, without changing OTA.
-static uint32_t uiFullResponses=0,uiCachedResponses=0,uiLastSendMs=0,uiMaxSendMs=0;
-static uint32_t uiAbortedResponses=0,uiBusyResponses=0,uiMaxPumpMs=0;
-uint32_t loopMaxWifiMaintainMs = 0;
-char loopMaxHttpUri[48] = "/"; // no heap allocation
-uint32_t loopMaxSensorMs = 0;
-uint32_t loopMaxTelemetryMs = 0, loopMaxFlashMs = 0;
-uint32_t loopMaxMenuMs = 0;
-uint32_t loopMaxDisplayMs = 0;
-uint32_t loopMaxOtherMs = 0;
-uint32_t loopCurrentHttpMs = 0, loopCurrentWifiMs = 0;
-char loopCurrentHttpUri[48] = "/";
-
-static inline void trackSectionMax(uint32_t &maxValue, uint32_t startedAt) {
-  const uint32_t elapsed = (uint32_t)(millis() - startedAt);
-  if (elapsed > maxValue) maxValue = elapsed;
+static bool syncWifiMirrorFromEeprom(){WifiStore ws={};EEPROM.get(WIFI_STORE_ADDR,ws);return syncWifiMirror(ws);}
+void loadNetworkSettings(){
+  WifiStore ws={},independent={};EEPROM.get(WIFI_STORE_ADDR,ws);
+  const esp_err_t result=readWifiIndependent124(independent);
+  if(result==ESP_OK){
+    wifiIndependent124=true;
+    // Explicitly saved V1.1.24 record wins over stale legacy EEPROM.
+    if(memcmp(&ws,&independent,sizeof(ws))!=0){ws=independent;EEPROM.put(WIFI_STORE_ADDR,ws);wifiPrimaryPending124=true;}
+  }else if(result==ESP_ERR_NVS_NOT_FOUND){
+    if(!validWifiStore(ws)){
+      Preferences p;WifiStore mirror={};
+      if(p.begin("dp26-net",true)){if(p.getBytesLength("wifi")==sizeof(mirror))p.getBytes("wifi",&mirror,sizeof(mirror));p.end();}
+      if(validWifiStore(mirror)){ws=mirror;EEPROM.put(WIFI_STORE_ADDR,ws);wifiPrimaryPending124=true;}
+    }
+  }else{
+    // Do not silently use older credentials if the authoritative record is unreadable.
+    storageFailure118("dp26-net/wifi124 read",result);ws={};
+  }
+  if(validWifiStore(ws)){homeSSID=ws.ssid;homePassword=ws.password;wifiStaConfigured=true;}
+  else{homeSSID="";homePassword="";wifiStaConfigured=false;}
+  uint8_t font=0;EEPROM.get(FONT_STORE_ADDR,font);displayFontChoice=font<=2?font:0;
 }
-
-
-
-// ---------- СОБЫТИЯ УПРАВЛЕНИЯ ----------
-volatile int16_t encoderSteps = 0;
-volatile int8_t encoderTransitionSum = 0;
-volatile uint8_t encoderPreviousAB = 0;
-bool buttonClick = false;
-bool buttonHold = false;
-
-// ---------- ПРОТОТИПЫ ----------
-void saveSettings();
-void loadSettings();
-bool validTemperature(float t);
-void scanSensors();
-void updateSensors();
-void encoderBegin();
-void updateButton();
-int getEncoderDelta();
-void drawDisplayPage();
-void drawMainStatic();
-void updateMainDisplay();
-void drawMenu();
-void drawAlarm();
-void handleMenu();
-void updateProcessTimer();
-void drawMainStatus();
-void startAccessPoint();
-void stopAccessPoint();
-void handleWebServer();
-void loadNetworkSettings();
-String jsonEscape(const char *src);
-void saveDisplayFontSettings();
+void saveDisplayFontSettings() {
+  // Existing callers here save the TFT font, not network credentials.
+  EEPROM.write(FONT_STORE_ADDR,displayFontChoice);persistEeprom();
+}
+static bool saveWifiCredentials(const String& ssid,const String& password){
+  WifiStore next={};next.magic=WIFI_STORE_MAGIC;
+  ssid.toCharArray(next.ssid,sizeof(next.ssid));password.toCharArray(next.password,sizeof(next.password));
+  wifiStorageError118[0]=0;
+  if(!validWifiStore(next)){snprintf(wifiStorageError118,sizeof(wifiStorageError118),"Invalid Wi-Fi record");return false;}
+  // Write and verify the small independent record BEFORE touching the large EEPROM.
+  // Never claim Wi-Fi saved if this record cannot be reopened and read back.
+  if(!storageBlob119("dp26-net","wifi124",&next,sizeof(next))){
+    ++settingsWriteFailures;snprintf(wifiStorageError118,sizeof(wifiStorageError118),"%s",storageLastError118);return false;
+  }
+  wifiIndependent124=true;
+  EEPROM.put(WIFI_STORE_ADDR,next);
+  wifiPrimaryPending124=!persistEeprom();
+  if(wifiPrimaryPending124){
+    snprintf(wifiStorageError118,sizeof(wifiStorageError118),"%s; Wi-Fi independent record verified",storageLastError118);
+    Serial.println("Wi-Fi saved independently; EEPROM pending. No rollback/repeated write.");
+  }else if(!storageBlob119("dp26-net","wifi",&next,sizeof(next))){
+    ++settingsWriteFailures;Serial.println("Legacy Wi-Fi mirror write failed");
+  }
+  return true;
+}
 void loadApPrefs();
 void saveApPrefs();
 void handleApSettingsPost();
@@ -930,7 +650,10 @@ String buildWifiJson() {
   j += ",\"trialAttempt\":"; j += String(trialAttempt);
   j += ",\"trialMaxAttempts\":"; j += String(WIFI_TRIAL_MAX_ATTEMPTS);
   j += ",\"result\":\"" + wifiResult + "\"";
-  if(wifiResult=="storage_failed"){j+=F(",\"storageError\":\"");j+=jsonEscape(wifiStorageError118);j+='"';}
+  j+=F(",\"firmwareVersion\":\"" DISTILLER_FIRMWARE_VERSION "\"");
+  j+=F(",\"wifiIndependent\":");j+=wifiIndependent124?"true":"false";
+  j+=F(",\"settingsPending\":");j+=EEPROM.dirty()?"true":"false";
+  if(wifiResult=="storage_failed"||(wifiPrimaryPending124&&EEPROM.dirty())){j+=F(",\"storageError\":\"");j+=jsonEscape(wifiStorageError118[0]?wifiStorageError118:storageLastError118);j+='"';}
   j += ",\"target\":\"" + jsonEscape(trialSSID.c_str()) + "\"";
   j += ",\"rssi\":"; j += String(staUp ? WiFi.RSSI() : 0);
   j += "}";
@@ -1063,6 +786,7 @@ void handleSettingsReset() {
     webServer.send(400, "application/json", "{\"ok\":false,\"error\":\"Не подтверждён сброс\"}"); return;
   }
   if(onlineOtaBusy || cfg.processMode!=0 || tgBusy || wifiTrial || webWifiScanStarted){webServer.send(409,"application/json","{\"ok\":false,\"error\":\"Остановите процесс и дождитесь завершения сетевых операций\"}");return;}
+  if(EEPROM.readbackBlocked()){webServer.send(503,"application/json","{\"ok\":false,\"error\":\"EEPROM readback failed; reset refused. Back up Flash via USB.\"}");return;}
   {Preferences local; if(!local.begin("dp30-ha",false)){webServer.send(500,"application/json","{\"ok\":false,\"error\":\"Не удалось открыть настройки HACS\"}");return;}bool erased=local.clear();local.end();if(!erased){webServer.send(500,"application/json","{\"ok\":false,\"error\":\"Не удалось удалить ключ HACS\"}");return;}}
   if(!safeClear281()){webServer.send(500,"application/json","{\"ok\":false,\"error\":\"Не удалось удалить страховочную копию\"}");return;}
   WifiStore emptyWifi={};if(!syncWifiMirror(emptyWifi)){webServer.send(500,"application/json","{\"ok\":false,\"error\":\"Ошибка очистки резервных настроек Wi-Fi\"}");return;}
@@ -3028,6 +2752,17 @@ String buildDiagnosticsJson() {
   j+=F(",\"historyState119\":\"");j+=historyState119;j+='"';
   j+=F(",\"eepromDirty119\":");j+=EEPROM.dirty()?F("true"):F("false");
   j+=F(",\"storageCode119\":");j+=String((int)storageLastCode119);
+  j+=F(",\"eepromReadbackBlocked\":");j+=EEPROM.readbackBlocked()?F("true"):F("false");
+  j+=F(",\"wifiIndependent\":");j+=wifiIndependent124?F("true"):F("false");
+  j+=F(",\"wifiPrimaryPending\":");j+=(wifiPrimaryPending124&&EEPROM.dirty())?F("true"):F("false");
+  j+=F(",\"flashChipBytes\":");j+=String(ESP.getFlashChipSize());
+  const esp_partition_t* running124=esp_ota_get_running_partition();
+  j+=F(",\"appAddress\":");j+=String(running124?running124->address:0);
+  j+=F(",\"appPartitionBytes\":");j+=String(running124?running124->size:0);
+  const esp_partition_t* nvs124=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_NVS,"nvs");
+  j+=F(",\"nvsAddress\":");j+=String(nvs124?nvs124->address:0);
+  j+=F(",\"nvsPartitionBytes\":");j+=String(nvs124?nvs124->size:0);
+
   j += F(",\"configEpoch\":"); j += String(configEpoch);
   j += F(",\"longHistoryCount\":0"); // legacy API field
   j += F(",\"historyMounted\":"); j += historyMounted?F("true"):F("false");
@@ -3529,9 +3264,9 @@ static void uiBegin282(){
   slot->bodyLen=!slot->cached?sizeof(DISTILLER_PRO_WEB_PAGE_GZIP):0;
   int n;
   if(slot->cached){
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.25-beta.1\r\n\r\n",DISTILLER_WEB_ETAG);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.26-beta.1\r\n\r\n",DISTILLER_WEB_ETAG);
   }else{
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.25-beta.1\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.26-beta.1\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
   }
   if(n<=0||size_t(n)>=sizeof(slot->header)){slot->client=WiFiClient();return;}
   slot->headerLen=size_t(n);slot->cursor.begin(millis());slot->active=true;
@@ -4027,7 +3762,7 @@ void setup() {
   const esp_reset_reason_t reset=esp_reset_reason();
   const bool crash=reset==ESP_RST_PANIC||reset==ESP_RST_INT_WDT||reset==ESP_RST_TASK_WDT||reset==ESP_RST_WDT;
   const uint32_t previousStage=(bootTraceMagic==BOOT_TRACE_MAGIC)?bootTraceStage:0;previousStage117=previousStage;resetCode117=(uint8_t)reset;recordBoot117(resetCode117,previousStage);
-  Serial.printf("DISTILLER PRO V1.1.25-beta.1 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
+  Serial.printf("DISTILLER PRO V1.1.26-beta.1 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
   bootStage(1,"AP only");
   const bool radioOnly=reset==ESP_RST_SW && radioTestRequest==RADIO_TEST_MAGIC;
   radioTestRequest=0;
@@ -4047,7 +3782,7 @@ void setup() {
   loadNetworkSettings();
   tgLoad();
   loadApPrefs();
-  if(!finishEepromBatch())Serial.println("Startup settings commit failed; stored data preserved where possible");
+  if(!finishEepromBatch())Serial.println("Startup settings commit failed; stored data preserved where possible");else wifiPrimaryPending124=false;
   bootStage(3,"HTTP and saved network");
   startAccessPoint();
   bootStage(4,"Telegram worker");
