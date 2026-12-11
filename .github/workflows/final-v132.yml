@@ -1,0 +1,97 @@
+name: Final V1.1.32 — verified release and OTA
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/final-v132.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: final-v132-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Confirm release does not exist and source is main
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          if gh release view V1.1.32 >/dev/null 2>&1; then
+            echo "Refusing to overwrite an existing release"
+            exit 1
+          fi
+          grep -Fx '#define DISTILLER_FIRMWARE_VERSION "V1.1.32-C3"' DISTILLER_Pro/DISTILLER_Pro.ino
+      - name: Install host and browser test dependencies
+        run: |
+          sudo python3 - <<'PY'
+          from pathlib import Path
+          import re
+          for p in Path('/etc/apt/sources.list.d').iterdir():
+              if p.suffix not in ('.list', '.sources'): continue
+              data=p.read_text()
+              urls=re.findall(r'https?://[^\s]+', '\n'.join(l for l in data.splitlines() if not l.lstrip().startswith('#')))
+              if urls and all(url.startswith('https://packages.microsoft.com/ubuntu/24.04/prod') for url in urls):
+                  p.rename(p.with_suffix(p.suffix+'.disabled'))
+          PY
+          sudo apt-get update
+          sudo apt-get install -y libcjson1
+          python3 -m pip install playwright==1.66.0
+          python3 -m playwright install --with-deps chromium
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: '1.2.2'
+      - run: bash .github/scripts/install-stable-toolchain.sh
+      - name: Generate synchronized demo and verify release
+        run: |
+          python3 .github/scripts/build-demo.py
+          bash .github/scripts/build-stable.sh
+          python3 .github/scripts/test-recovery-catalog.py
+          python3 .github/scripts/test-public-site.py
+          python3 .github/scripts/test-tft-menus130.py
+      - name: Package exact verified binaries and source
+        run: |
+          set -euo pipefail
+          mkdir package
+          cp build/DISTILLER_Pro.ino.bin build/DISTILLER_Pro.factory.bin build/BUILD-INFO.txt package/
+          (cd package && sha256sum DISTILLER_Pro.ino.bin DISTILLER_Pro.factory.bin > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          python3 .github/scripts/web_factory.py verify package/DISTILLER_Pro.factory.bin --tag V1.1.32 --app package/DISTILLER_Pro.ino.bin
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add DISTILLER_Pro/distiller_pro_web_page.h docs/demo/index.html
+          if ! git diff --cached --quiet; then git commit -m "Synchronize generated V1.1.32 WEB and demo"; fi
+          git push origin HEAD:main
+          git archive --format=zip -o package/DISTILLER_PRO_V1_1_32_SOURCE.zip HEAD
+          printf '\nVerified source: %s\nEmbedded WEB: V1.1.32\n' "$(git rev-parse HEAD)" >> package/BUILD-INFO.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DISTILLER-PRO-V1.1.32-final-verified
+          path: package/
+          if-no-files-found: error
+      - name: Publish only verified immutable release
+        run: |
+          set -euo pipefail
+          if gh release view V1.1.32 >/dev/null 2>&1; then exit 1; fi
+          gh release create V1.1.32 package/* --target "$(git rev-parse HEAD)" --title "V1.1.32 — Controller Health / Final UI" --notes-file RELEASE_V1.1.32.md --draft
+          mkdir /tmp/verify-v132
+          gh release download V1.1.32 --pattern '*.bin' --dir /tmp/verify-v132
+          cmp package/DISTILLER_Pro.ino.bin /tmp/verify-v132/DISTILLER_Pro.ino.bin
+          cmp package/DISTILLER_Pro.factory.bin /tmp/verify-v132/DISTILLER_Pro.factory.bin
+          gh release edit V1.1.32 --draft=false --latest
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = V1.1.32
+          python3 DISTILLER_Pro/tools/make_release_manifest.py package/DISTILLER_Pro.ino.bin --tag V1.1.32 --channel stable --notes "Карточка ESP32-C3: процессор, память, Wi-Fi, IP и переход в диагностику. Финальная полировка интерфейса." --output version.json
+          git add version.json
+          git commit -m "Publish verified V1.1.32 OTA manifest"
+          git push origin HEAD:main
+          gh workflow run web-installer.yml --repo "$GITHUB_REPOSITORY" --ref main

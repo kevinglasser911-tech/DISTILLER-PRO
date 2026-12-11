@@ -19,11 +19,11 @@
 
 </div>
 
-## V1.1.31 — Browser OTA & TFT
+## V1.1.32 — Controller Health / Final UI
 
-[Скачать OTA](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.31/DISTILLER_Pro.ino.bin) · [Скачать полный USB BIN](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.31/DISTILLER_Pro.factory.bin) · [Home Assistant 0.2.2](https://github.com/kevinglasser911-tech/DISTILLER-PRO-HA/releases/tag/v0.2.2)
+[Скачать OTA](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.32/DISTILLER_Pro.ino.bin) · [Скачать полный USB BIN](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.32/DISTILLER_Pro.factory.bin) · [Home Assistant 0.2.2](https://github.com/kevinglasser911-tech/DISTILLER-PRO-HA/releases/tag/v0.2.2)
 
-Браузерное HTTPS-скачивание и локальный OTA, без TLS на ESP32; единый размер температур на TFT. Резервные USB-образы: V1.1.29 и V1.1.22. [Изменения и ограничения](RELEASE_V1.1.31.md).
+Компактные индикаторы процессора, динамической памяти и Wi-Fi; единый вид для ПК и мобильного меню. Браузерный OTA и TFT сохранены. Резервные USB-образы после публикации: V1.1.31 и V1.1.22. [Изменения и ограничения](RELEASE_V1.1.32.md).
 
 ## Возможности
 
