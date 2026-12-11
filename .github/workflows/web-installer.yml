@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/scripts/publish-browser-ota.py', '.github/workflows/web-installer.yml']
+    paths: ['.github/scripts/publish-browser-ota.py', '.github/scripts/web_factory.py', '.github/scripts/test-recovery-catalog.py', 'docs/install/**', '.github/workflows/web-installer.yml']
   release:
     types: [published]
 permissions:
@@ -28,6 +28,7 @@ jobs:
       - uses: actions/configure-pages@v5
       - name: Publish only existing stable factory assets
         run: |
+          python3 .github/scripts/test-recovery-catalog.py
           mkdir -p site
           cp -a docs/. site/
           python3 .github/scripts/web_factory.py catalog --root site/install --repo "$GITHUB_REPOSITORY"

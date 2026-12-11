@@ -42,10 +42,27 @@ def write_json(path,obj):
 def gh(*args):
     return subprocess.check_output(['gh',*args],text=True)
 
+def recovery_catalog(releases):
+    """Two newest stable USB releases plus known-good 1.1.22 recovery.
+    Historical releases and their assets remain available on GitHub.
+    """
+    ordered=sorted(releases,key=lambda r:tuple(map(int,version(r['tag_name']).split('.'))),reverse=True)
+    unique=[];seen=set()
+    for r in ordered:
+        v=version(r['tag_name'])
+        if v in seen: raise ValueError(f'Duplicate factory releases for {v}')
+        seen.add(v);unique.append(r)
+    recovery=next((r for r in unique if version(r['tag_name'])=='1.1.22'),None)
+    if recovery is None: raise ValueError('Missing known-good V1.1.22 recovery image')
+    selected=unique[:2]
+    if recovery not in selected: selected.append(recovery)
+    elif len(unique)>2: selected.append(unique[2])
+    return selected
+
 def catalog(root,repo):
     pages=json.loads(gh('api','--paginate','--slurp',f'repos/{repo}/releases?per_page=100'))
     releases=[r for page in pages for r in page if not r['draft'] and not r['prerelease'] and TAG_RE.fullmatch(r['tag_name']) and any(a['name']==NAME and a['state']=='uploaded' for a in r['assets'])]
-    releases.sort(key=lambda r:tuple(map(int,version(r['tag_name']).split('.'))),reverse=True)
+    releases=recovery_catalog(releases)
     root.mkdir(parents=True,exist_ok=True)
     entries=[]; seen=set()
     for r in releases:
@@ -57,9 +74,9 @@ def catalog(root,repo):
         info=validate((dest/NAME).read_bytes(),tag)
         write_json(dest/'manifest.json',{'name':'DISTILLER PRO','version':v,'new_install_prompt_erase':True,'new_install_improv_wait_time':0,'builds':[{'chipFamily':'ESP32-C3','parts':[{'path':NAME,'offset':0}]}]})
         entries.append({**info,'tag':tag,'manifest':f'firmware/{tag}/manifest.json','bin':f'firmware/{tag}/{NAME}'})
-        if len(entries)>=20: break
+        if len(entries)>=3: break
     write_json(root/'versions.json',{'versions':entries})
-    print(f'Published {len(entries)} validated factory images')
+    print(f'Published {len(entries)} validated factory images (latest, previous and recovery): '+', '.join(x['tag'] for x in entries))
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(); subs=p.add_subparsers(dest='cmd',required=True)
