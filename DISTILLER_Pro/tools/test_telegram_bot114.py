@@ -116,6 +116,11 @@ int main(){
  tgTask(false);assert(!tgBusy&&!tgJobs&&!tgResults&&network117.owner()==NET_NONE117);
  tick+=5000;tgTask(false);assert(!tgBusy&&!tgJobs);tgTask();poll=job();complete(poll,200);
  tg.mode=3;tgTask();assert(!tgBusy);tg.mode=2;tgTask();assert(!tgBusy);tg.mode=0;tgTask();assert(!tgBusy);
+ // Delayed interactive response cannot block a queued manual test.
+ tg.mode=1;tg.mask=255;++tgGeneration;tgTask();tgPending114.command=TG_CMD_STATUS;tgBotActionAt114=tick+5000;tgNext=0;
+ tgEnqueue(7,TG_TEST_PLAIN126,"during callback delay");tgTask();plain=job();assert(plain.op==TG_NOTIFY114);complete(plain,200);assert(!tgBusy);
+ // Bounded polling burst: once two bot requests ran, send queued notification even when poll due.
+ tgPending114=TgIncoming114{};tgBotBurst127=2;tgBotNext114=0;tgNext=0;tgEnqueue(7,TG_TEST_PLAIN126,"fairness");tgTask();plain=job();assert(plain.op==TG_NOTIFY114);complete(plain,200);
  puts("PASS: scheduler 2s polling, independent retries, alarm priority, callback, no duplicate on failed edit, flood wait, stale generation, RAM, timezone layout and gateway isolation");}
 '''
 with tempfile.TemporaryDirectory() as d:

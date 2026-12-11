@@ -40,6 +40,8 @@ static uint32_t tgBotGeneration114=UINT32_MAX,tgBotOffset114=0,tgBotNext114=0,tg
 static int tgBotCode114=0,tgBotTls128=0;
 static uint32_t tgBotLastMs128=0,tgBotMaxMs128=0;
 static uint8_t tgBotErrors128=0,tgBotLastOp128=TG_POLL114;
+static uint8_t tgBotBurst127=0;
+static uint32_t tgLastUpdate127=0;
 static uint32_t tgBotBackoff128(int code){
  if(code==200){tgBotErrors128=0;return 2000UL;}
  if(code==429)return 120000UL;
@@ -261,23 +263,28 @@ static void tgWorkerInit(){
 }
 static void tgTask(bool allowStart=true){
  tgWants117.store(false);
- if(tgBotGeneration114!=tgGeneration){tgBotGeneration114=tgGeneration;tgBotOffset114=0;tgBotNext114=millis()+1000UL;tgBotCode114=0;tgBotErrors128=0;tgBotTls128=0;tgBotLastMs128=0;tgBotMaxMs128=0;tgBotLastOp128=TG_POLL114;tgFloodUntil114=0;tgBotActionAt114=0;tgPanelRetries125=0;tgRamRetry125=0;tgPending114=TgIncoming114{};}
+ // Retire expired deadlines while idle to avoid signed wraparound stalls.
+ const uint32_t now127=millis();
+ uint32_t* deadlines[]={&tgNext,&tgBotNext114,&tgFloodUntil114,&tgBotActionAt114,&tgRamRetry125,&tgRetryWorkerAt};
+ for(auto deadline:deadlines)if(*deadline&&(int32_t)(now127-*deadline)>=0)*deadline=0;
+ if(tgBotGeneration114!=tgGeneration){tgBotGeneration114=tgGeneration;tgBotOffset114=0;tgBotBurst127=0;tgLastUpdate127=millis();tgBotNext114=millis()+1000UL;tgBotCode114=0;tgBotErrors128=0;tgBotTls128=0;tgBotLastMs128=0;tgBotMaxMs128=0;tgBotLastOp128=TG_POLL114;tgFloodUntil114=0;tgBotActionAt114=0;tgPanelRetries125=0;tgRamRetry125=0;tgPending114=TgIncoming114{};}
  TgResult r;
  if(tgDone117.load()&&tgResults&&xQueueReceive(tgResults,&r,0)==pdTRUE){
   tgBusy=false;tgDone117.store(false);
   vQueueDelete(tgJobs);vQueueDelete(tgResults);tgJobs=tgResults=nullptr;
+  if(r.generation==tgGeneration){if(r.op==TG_NOTIFY114)tgBotBurst127=0;else if(tgBotBurst127<255)++tgBotBurst127;}
   if(r.generation==tgGeneration&&r.code==429)tgFloodUntil114=millis()+120000UL;
   if(r.generation==tgGeneration&&r.op!=TG_NOTIFY114){
    tgBotCode114=r.code;tgBotTls128=r.tls;tgBotLastMs128=r.duration;tgBotLastOp128=r.op;if(r.duration>tgBotMaxMs128)tgBotMaxMs128=r.duration;
    tgBotNext114=millis()+tgBotBackoff128(r.code);
-   if(r.op==TG_POLL114&&r.code==200){if(r.incoming.update)tgBotOffset114=r.incoming.update+1;tgPending114=r.incoming;tgPanelRetries125=0;if(r.incoming.update&&!r.incoming.command)tgBotNext114=millis()+250UL;}
+   if(r.op==TG_POLL114&&r.code==200){if(r.incoming.update){tgBotOffset114=r.incoming.update+1;tgLastUpdate127=millis();}tgPending114=r.incoming;tgPanelRetries125=0;if(r.incoming.update&&!r.incoming.command)tgBotNext114=millis()+250UL;}
    if(r.op==TG_ACK114&&(r.code==401||r.code==403))tgPending114=TgIncoming114{};
    // Retry edits (idempotent) on transient transport errors, and any panel request
    // rejected before delivery (RAM guard / HTTP 429). Never retry ambiguous new sends.
    const bool retryPanel=r.op==TG_PANEL114&&r.command&&(r.code==TG_RAM_WAIT117||r.code==429||(r.message&&(r.code<0||r.code>=500)));
    if(retryPanel&&tgPanelRetries125<2){++tgPanelRetries125;tgPending114=TgIncoming114{};tgPending114.command=r.command;tgPending114.message=r.message;}
    else if(r.op==TG_PANEL114)tgPanelRetries125=0;
-   // Give MQTT a scheduling window between getUpdates, callback acknowledgement and edit.
+   // Give other network jobs a scheduling window between getUpdates, callback acknowledgement and edit.
    tgBotActionAt114=millis()+(retryPanel?(tgPanelRetries125<=1?2000UL:5000UL):100UL);
   }
   else if(r.generation==tgGeneration&&r.code==TG_RAM_WAIT117){tgState="low_ram";tgNext=millis()+15000UL;}
@@ -302,6 +309,8 @@ static void tgTask(bool allowStart=true){
  for(uint8_t i=0;i<tgCount;){if(millis()-tgQueue[i].at>(tgQueue[i].kind==7?180000UL:1800000UL)){tgRemove(i);++tgDropped;}else ++i;}
  if(tg.mode==2){tgState="gateway";return;}
  const bool bot=tgBotEnabled127();
+ // Telegram may choose a new update ID after a week without updates.
+ if(bot&&tgBotOffset114&&millis()-tgLastUpdate127>=6UL*24*60*60*1000){tgBotOffset114=0;tgLastUpdate127=millis();}
  const bool pending=bot&&tgPending114.command&&(!tgBotActionAt114||(int32_t)(millis()-tgBotActionAt114)>=0);
  const bool polling=bot&&!tgPending114.command&&(!tgBotNext114||(int32_t)(millis()-tgBotNext114)>=0);
  const bool notifyDue=tgCount&&(!tgNext||(int32_t)(millis()-tgNext)>=0);
@@ -321,8 +330,8 @@ static void tgTask(bool allowStart=true){
  const uint8_t selected=notifyDue?tgPick():0;
  // A real alarm takes precedence; a pending interactive reply is not blocked by ordinary notification retries.
  const bool urgent=notifyDue&&tgPriority(tgQueue[selected].kind)==2;
- if(bot&&tgPending114.command&&!pending&&!tgPanelRetries125&&!urgent)return;
- if(notifyDue&&(urgent||(!pending&&!polling))){uint8_t i=selected;job.id=tgQueue[i].id;job.op=TG_NOTIFY114;job.menu=bot&&tgQueue[i].kind==7&&tgQueue[i].channel==TG_TEST_MENU126;
+ // A delayed callback must not block an ordinary test or notification.
+ if(notifyDue&&(urgent||(!pending&&(!polling||tgBotBurst127>=2)))){uint8_t i=selected;job.id=tgQueue[i].id;job.op=TG_NOTIFY114;job.menu=bot&&tgQueue[i].kind==7&&tgQueue[i].channel==TG_TEST_MENU126;
   if(job.menu){job.command=TG_CMD_MENU;tgPanelText114(TG_CMD_MENU,job.text,sizeof(job.text));}else memcpy(job.text,tgQueue[i].text,sizeof(tgQueue[i].text));
  }else if(pending){job.command=tgPending114.command;job.message=tgPending114.message;
   if(tgPending114.callback[0]){job.op=TG_ACK114;memcpy(job.callback,tgPending114.callback,sizeof(job.callback));}

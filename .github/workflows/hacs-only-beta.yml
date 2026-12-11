@@ -1,4 +1,4 @@
-name: V1.1.26 HACS-only beta (manual BIN)
+name: V1.1.27 HA and Telegram final candidate (manual BIN)
 on:
   push:
     branches: [beta-hacs-v1.1.25]
@@ -17,20 +17,21 @@ jobs:
           fetch-depth: 0
       - name: Confirm unrelated firmware modules unchanged
         run: |
-          git diff --exit-code e9fd9b06dd50b8d3076d995a54d4a033ba6e18b9 -- DISTILLER_Pro/telegram_notify.h DISTILLER_Pro/telegram_bot114.h DISTILLER_Pro/online_ota.h DISTILLER_Pro/ota_update.h DISTILLER_Pro/reliability.h DISTILLER_Pro/sensor_link112.h version.json docs/install docs/demo
+          git diff --exit-code e9fd9b06dd50b8d3076d995a54d4a033ba6e18b9 -- DISTILLER_Pro/telegram_bot114.h DISTILLER_Pro/online_ota.h DISTILLER_Pro/ota_update.h DISTILLER_Pro/reliability.h DISTILLER_Pro/sensor_link112.h version.json docs/install docs/demo
       - name: Validate generated web and HACS contract
         run: |
           python3 -m compileall -q custom_components
           python3 DISTILLER_Pro/tools/build_web.py
           python3 DISTILLER_Pro/tools/check_web_versions.py
           python3 DISTILLER_Pro/tools/test_hacs_only_beta.py
-          for t in test_ha_payload.py test_ota_guard.py test_release_catalog.py test_v119_eeprom.py test_v119_storage.py test_wifi_trial.py test_wifi_storage124.py; do python3 "DISTILLER_Pro/tools/$t"; done
+          for t in test_ha_payload.py test_ota_guard.py test_release_catalog.py test_v119_eeprom.py test_v119_storage.py test_wifi_trial.py test_wifi_storage124.py test_telegram_bot114.py test_tg_time128.py; do python3 "DISTILLER_Pro/tools/$t"; done
       - name: Browser first-run Wi-Fi regression
         run: |
           python3 -m pip install playwright
           python3 -m playwright install --with-deps chromium
           export CHROMIUM_PATH="$(python3 -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
           python3 DISTILLER_Pro/tools/test_setup_web122.py
+          python3 DISTILLER_Pro/tools/test_telegram.py
       - uses: arduino/setup-arduino-cli@v2
         with:
           version: '1.2.2'
@@ -40,15 +41,14 @@ jobs:
       - name: Compile and verify beta BIN
         run: |
           arduino-cli compile --fqbn esp32:esp32:esp32c3:FlashSize=4M,PartitionScheme=min_spiffs,CDCOnBoot=cdc --output-dir build DISTILLER_Pro
-          python3 .github/scripts/web_factory.py verify build/DISTILLER_Pro.ino.merged.bin --tag V1.1.26 --app build/DISTILLER_Pro.ino.bin
+          python3 .github/scripts/web_factory.py verify build/DISTILLER_Pro.ino.merged.bin --tag V1.1.27 --app build/DISTILLER_Pro.ino.bin
           mkdir -p package
-          cp build/DISTILLER_Pro.ino.bin package/DISTILLER-PRO-V1.1.26-beta-C3.bin
-          cp -a custom_components/distiller_pro package/
+          cp build/DISTILLER_Pro.ino.bin package/DISTILLER-PRO-V1.1.27-beta-C3.bin
           find package -name __pycache__ -type d -prune -exec rm -rf {} +
           cp HACS_BETA_RU.md package/
-          (cd package && sha256sum DISTILLER-PRO-V1.1.26-beta-C3.bin > SHA256SUMS.txt)
+          (cd package && sha256sum DISTILLER-PRO-V1.1.27-beta-C3.bin > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: DISTILLER-PRO-V1.1.26-beta-HACS-manual-only
+          name: DISTILLER-PRO-V1.1.27-beta-HA-Telegram-manual-only
           path: package/
           if-no-files-found: error
