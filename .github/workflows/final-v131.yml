@@ -47,7 +47,21 @@ jobs:
           python3 DISTILLER_Pro/tools/check_web_versions.py
           python3 .github/scripts/build-demo.py
           python3 DISTILLER_Pro/tools/make_release_manifest.py package/DISTILLER_Pro.ino.bin --tag V1.1.31 --channel stable --notes "Browser OTA: HTTPS через браузер, локальная запись с SHA-256, единый размер TFT." --output version.json
-          python3 -m pip install playwright
+          # Microsoft packages are not needed by this workflow; its mirror returned 403.
+          # Disable only dedicated Microsoft apt source files, never signature checks.
+          sudo python3 - <<'PY'
+          from pathlib import Path
+          for p in Path('/etc/apt/sources.list.d').iterdir():
+              if p.suffix not in ('.list', '.sources'): continue
+              data=p.read_text()
+              if 'packages.microsoft.com/ubuntu/24.04/prod' not in data: continue
+              import re
+              urls=re.findall(r'https?://[^\s]+', '\n'.join(l for l in data.splitlines() if not l.lstrip().startswith('#')))
+              if urls and all(url.startswith('https://packages.microsoft.com/ubuntu/24.04/prod') for url in urls):
+                  p.rename(p.with_suffix(p.suffix+'.disabled'))
+                  print('Disabled unused Microsoft apt source:',p)
+          PY
+          python3 -m pip install playwright==1.66.0
           python3 -m playwright install --with-deps chromium
       - name: Verify demo and USB installer on mobile and desktop
         run: |
