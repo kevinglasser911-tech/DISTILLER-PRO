@@ -47,7 +47,48 @@
 static uint32_t chipId32(){return (uint32_t)ESP.getEfuseMac();}
 static unsigned heapFragmentation(){uint32_t h=ESP.getFreeHeap();return h?100U-(uint32_t)((uint64_t)ESP.getMaxAllocHeap()*100U/h):0;}
 
-#define DISTILLER_FIRMWARE_VERSION "V1.1.31-C3"
+
+// Sample scheduled task occupancy on the single-core C3. Not exact CPU cycle accounting.
+// The tick ISR must remain safe with the flash cache disabled (including OTA).
+#if INCLUDE_xTaskGetIdleTaskHandle && INCLUDE_xTaskGetCurrentTaskHandle && !configUSE_TICKLESS_IDLE
+#include <esp_freertos_hooks.h>
+#include <esp_memory_utils.h>
+static DRAM_ATTR TaskHandle_t healthIdleTask=nullptr;
+static DRAM_ATTR volatile uint32_t healthTicks=0, healthBusyTicks=0;
+static portMUX_TYPE healthMux=portMUX_INITIALIZER_UNLOCKED;
+static bool healthCpuAvailable=false;
+static uint32_t healthLastMs=0,healthPrevTicks=0,healthPrevBusy=0;
+static int healthCpuPercent=-1;
+static void IRAM_ATTR healthTickHook(){
+  if(xTaskGetCurrentTaskHandle()!=healthIdleTask)healthBusyTicks=healthBusyTicks+1;
+  healthTicks=healthTicks+1;
+}
+static void healthCpuBegin(){
+  if(!esp_ptr_in_iram(reinterpret_cast<const void*>(xTaskGetCurrentTaskHandle)))return;
+  healthIdleTask=xTaskGetIdleTaskHandle();
+  if(!healthIdleTask)return;
+  healthLastMs=millis();
+  healthCpuAvailable=esp_register_freertos_tick_hook_for_cpu(healthTickHook,0)==ESP_OK;
+}
+static void healthCpuSample(){
+  if(!healthCpuAvailable)return;
+  const uint32_t now=millis();
+  if(now-healthLastMs<2000U)return;
+  portENTER_CRITICAL(&healthMux);
+  const uint32_t ticks=healthTicks,busy=healthBusyTicks;
+  portEXIT_CRITICAL(&healthMux);
+  const uint32_t dt=ticks-healthPrevTicks,db=busy-healthPrevBusy;
+  healthPrevTicks=ticks;healthPrevBusy=busy;healthLastMs=now;
+  healthCpuPercent=dt>=10U&&db<=dt?int((uint64_t(db)*100U+dt/2U)/dt):-1;
+}
+static int healthCpuValue(){return healthCpuAvailable?healthCpuPercent:-1;}
+#else
+static void healthCpuBegin(){}
+static void healthCpuSample(){}
+static int healthCpuValue(){return -1;}
+#endif
+
+#define DISTILLER_FIRMWARE_VERSION "V1.1.32-C3"
 #define DISTILLER_DEVICE_MODEL "ESP32-C3 Super Mini"
 
 // ESP32-C3 Super Mini: explicit GPIO mapping; avoid boot straps 2/8/9.
@@ -2705,6 +2746,9 @@ String buildStatusJson() {
   json += F(",\"clockSynced\":"); json+=clockNow125>1700000000?F("true"):F("false");
   json += F(",\"clockEpoch\":"); if(clockNow125>=1700000000)json+=String((unsigned long)clockNow125);else json+=F("null");
   json += F(",\"sampleAt\":"); json += String(millis());
+  const int cpuHealth=healthCpuValue();
+  json += F(",\"cpuLoad\":");if(cpuHealth>=0)json+=String(cpuHealth);else json+=F("null");
+  json += F(",\"panelIp\":\"");json+=homeWifiConnectedNow()?WiFi.localIP().toString():wifiAPEnabled?WiFi.softAPIP().toString():String("");json+='"';
   json += F(",\"heapFree\":"); json += ESP.getFreeHeap();
   json += F(",\"heapTotal\":"); json += ESP.getHeapSize();
   json += F(",\"wifiRssi\":"); if(homeWifiConnectedNow()) json += String(WiFi.RSSI()); else json += F("null");
@@ -3573,9 +3617,9 @@ static void uiBegin282(){
   slot->bodyLen=!slot->cached?sizeof(DISTILLER_PRO_WEB_PAGE_GZIP):0;
   int n;
   if(slot->cached){
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.31\r\n\r\n",DISTILLER_WEB_ETAG);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.32\r\n\r\n",DISTILLER_WEB_ETAG);
   }else{
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.31\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.32\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
   }
   if(n<=0||size_t(n)>=sizeof(slot->header)){slot->client=WiFiClient();return;}
   slot->headerLen=size_t(n);slot->cursor.begin(millis());slot->active=true;
@@ -4064,6 +4108,7 @@ void handleWebServer() {
 // SETUP / LOOP
 // ============================================================
 void setup() {
+  healthCpuBegin();
 #if ARDUINO_USB_CDC_ON_BOOT
   Serial.begin(115200);
 #endif
@@ -4071,7 +4116,7 @@ void setup() {
   const esp_reset_reason_t reset=esp_reset_reason();
   const bool crash=reset==ESP_RST_PANIC||reset==ESP_RST_INT_WDT||reset==ESP_RST_TASK_WDT||reset==ESP_RST_WDT;
   const uint32_t previousStage=(bootTraceMagic==BOOT_TRACE_MAGIC)?bootTraceStage:0;previousStage117=previousStage;resetCode117=(uint8_t)reset;recordBoot117(resetCode117,previousStage);
-  Serial.printf("DISTILLER PRO V1.1.31 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
+  Serial.printf("DISTILLER PRO V1.1.32 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
   bootStage(1,"AP only");
   const bool radioOnly=reset==ESP_RST_SW && radioTestRequest==RADIO_TEST_MAGIC;
   radioTestRequest=0;
@@ -4143,6 +4188,7 @@ void setup() {
 }
 
 void loop() {
+  healthCpuSample();
   if(recoveryOnly){
     if(otaRebootAt){if((int32_t)(millis()-otaRebootAt)>=0){bootTraceStage=0;ESP.restart();}delay(1);return;}
     if(otaSeen){otaFail(400,"Передача прервана");otaSeen=false;}

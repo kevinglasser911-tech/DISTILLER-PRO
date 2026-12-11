@@ -9,5 +9,5 @@ html=html.replace('<head>','<head>'+csp+'<script>'+(demo/'mock.js').read_text()+
 html=html.replace('</head>',decor['css']+'</head>',1)
 html=html.replace('<header class="top">',decor['ribbon']+'<header class="top">',1)
 html=html.replace('</body>','<script>'+decor['tail']+'</script></body>',1)
-html=html.replace('Stable · V1.1.31','Demo · V1.1.31')
+html=html.replace('Stable · V1.1.32','Demo · V1.1.32')
 (demo/'index.html').write_text(html)
