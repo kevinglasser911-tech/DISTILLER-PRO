@@ -47,6 +47,47 @@
 static uint32_t chipId32(){return (uint32_t)ESP.getEfuseMac();}
 static unsigned heapFragmentation(){uint32_t h=ESP.getFreeHeap();return h?100U-(uint32_t)((uint64_t)ESP.getMaxAllocHeap()*100U/h):0;}
 
+
+// Sample scheduled task occupancy on the single-core C3. Not exact CPU cycle accounting.
+// The tick ISR must remain safe with the flash cache disabled (including OTA).
+#if INCLUDE_xTaskGetIdleTaskHandle && INCLUDE_xTaskGetCurrentTaskHandle && !configUSE_TICKLESS_IDLE
+#include <esp_freertos_hooks.h>
+#include <esp_memory_utils.h>
+static DRAM_ATTR TaskHandle_t healthIdleTask=nullptr;
+static DRAM_ATTR volatile uint32_t healthTicks=0, healthBusyTicks=0;
+static portMUX_TYPE healthMux=portMUX_INITIALIZER_UNLOCKED;
+static bool healthCpuAvailable=false;
+static uint32_t healthLastMs=0,healthPrevTicks=0,healthPrevBusy=0;
+static int healthCpuPercent=-1;
+static void IRAM_ATTR healthTickHook(){
+  if(xTaskGetCurrentTaskHandle()!=healthIdleTask)healthBusyTicks=healthBusyTicks+1;
+  healthTicks=healthTicks+1;
+}
+static void healthCpuBegin(){
+  if(!esp_ptr_in_iram(reinterpret_cast<const void*>(xTaskGetCurrentTaskHandle)))return;
+  healthIdleTask=xTaskGetIdleTaskHandle();
+  if(!healthIdleTask)return;
+  healthLastMs=millis();
+  healthCpuAvailable=esp_register_freertos_tick_hook_for_cpu(healthTickHook,0)==ESP_OK;
+}
+static void healthCpuSample(){
+  if(!healthCpuAvailable)return;
+  const uint32_t now=millis();
+  if(now-healthLastMs<2000U)return;
+  portENTER_CRITICAL(&healthMux);
+  const uint32_t ticks=healthTicks,busy=healthBusyTicks;
+  portEXIT_CRITICAL(&healthMux);
+  const uint32_t dt=ticks-healthPrevTicks,db=busy-healthPrevBusy;
+  healthPrevTicks=ticks;healthPrevBusy=busy;healthLastMs=now;
+  healthCpuPercent=dt>=10U&&db<=dt?int((uint64_t(db)*100U+dt/2U)/dt):-1;
+}
+static int healthCpuValue(){return healthCpuAvailable?healthCpuPercent:-1;}
+#else
+static void healthCpuBegin(){}
+static void healthCpuSample(){}
+static int healthCpuValue(){return -1;}
+#endif
+
 #define DISTILLER_FIRMWARE_VERSION "V1.1.31-C3"
 #define DISTILLER_DEVICE_MODEL "ESP32-C3 Super Mini"
 
@@ -2705,6 +2746,9 @@ String buildStatusJson() {
   json += F(",\"clockSynced\":"); json+=clockNow125>1700000000?F("true"):F("false");
   json += F(",\"clockEpoch\":"); if(clockNow125>=1700000000)json+=String((unsigned long)clockNow125);else json+=F("null");
   json += F(",\"sampleAt\":"); json += String(millis());
+  const int cpuHealth=healthCpuValue();
+  json += F(",\"cpuLoad\":");if(cpuHealth>=0)json+=String(cpuHealth);else json+=F("null");
+  json += F(",\"panelIp\":\"");json+=homeWifiConnectedNow()?WiFi.localIP().toString():wifiAPEnabled?WiFi.softAPIP().toString():String("");json+='"';
   json += F(",\"heapFree\":"); json += ESP.getFreeHeap();
   json += F(",\"heapTotal\":"); json += ESP.getHeapSize();
   json += F(",\"wifiRssi\":"); if(homeWifiConnectedNow()) json += String(WiFi.RSSI()); else json += F("null");
@@ -4064,6 +4108,7 @@ void handleWebServer() {
 // SETUP / LOOP
 // ============================================================
 void setup() {
+  healthCpuBegin();
 #if ARDUINO_USB_CDC_ON_BOOT
   Serial.begin(115200);
 #endif
@@ -4143,6 +4188,7 @@ void setup() {
 }
 
 void loop() {
+  healthCpuSample();
   if(recoveryOnly){
     if(otaRebootAt){if((int32_t)(millis()-otaRebootAt)>=0){bootTraceStage=0;ESP.restart();}delay(1);return;}
     if(otaSeen){otaFail(400,"Передача прервана");otaSeen=false;}
