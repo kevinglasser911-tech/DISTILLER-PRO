@@ -15,10 +15,10 @@ with sync_playwright() as pw:
     for width in (320,390,1280):
         p=browser.new_page(viewport={'width':width,'height':844});p.set_default_timeout(12000)
         errors=[];p.on('pageerror',lambda e: errors.append(str(e)))
-        mock="""let state122={firmwareVersion:'V1.1.29-C3',staConfigured:false,staConnected:false,staIp:'0.0.0.0',trial:false,result:'idle'},posts122=[];window.fetch=async (u,o={})=>{let j;if(u==='/api/wifi')j=state122;else if(u.startsWith('/api/wifi/scan'))j={scanning:false,networks:[{ssid:'Home test'}]};else if(u==='/api/wifi/connect'){if(o.headers['X-Requested-With']!=='MoonshineMonitor')throw Error('Missing header');posts122.push(o.body.toString());Object.assign(state122,{trial:true,result:'connecting'});j={ok:true,saved:false};}else throw Error(u);return new Response(JSON.stringify(j),{status:200});};"""
+        mock="""let state122={firmwareVersion:'V1.1.30-C3',staConfigured:false,staConnected:false,staIp:'0.0.0.0',trial:false,result:'idle'},posts122=[];window.fetch=async (u,o={})=>{let j;if(u==='/api/wifi')j=state122;else if(u.startsWith('/api/wifi/scan'))j={scanning:false,networks:[{ssid:'Home test'}]};else if(u==='/api/wifi/connect'){if(o.headers['X-Requested-With']!=='MoonshineMonitor')throw Error('Missing header');posts122.push(o.body.toString());Object.assign(state122,{trial:true,result:'connecting'});j={ok:true,saved:false};}else throw Error(u);return new Response(JSON.stringify(j),{status:200});};"""
         p.set_content(html.replace('<head>','<head><script>'+mock+'</script>',1));p.wait_for_function("document.getElementById('notice').textContent.includes('Готов')")
         assert p.evaluate('document.documentElement.scrollWidth')<=width
-        assert p.locator('#buildVersion').inner_text()=='DISTILLER PRO · V1.1.29-C3'
+        assert p.locator('#buildVersion').inner_text()=='DISTILLER PRO · V1.1.30-C3'
         p.locator('#scan').click();p.locator('#networks').select_option('Home test');assert p.locator('#ssid').input_value()=='Home test'
         p.locator('#password').fill('badpass123');p.locator('#connect').click();p.wait_for_function('seenTrial===true');assert p.evaluate("posts122.length")==1
         p.evaluate("Object.assign(state122,{trial:false,result:'failed'})");p.wait_for_function("document.getElementById('notice').textContent.includes('Не удалось подключиться')");assert p.locator('#connect').is_enabled()
