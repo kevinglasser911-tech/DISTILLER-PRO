@@ -1,10 +1,10 @@
 {
   "project": "DISTILLER PRO",
   "board": "ESP32-C3",
-  "version": "1.1.31",
+  "version": "1.1.32",
   "channel": "stable",
   "available": true,
-  "firmware": "https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.31/DISTILLER_Pro.ino.bin",
-  "sha256": "05bd9f71c6da02d11931c1006c65cd964357c10bdaeccab6676aa350bdd13c62",
-  "changelog": "Browser OTA: HTTPS через браузер, локальная запись с SHA-256, единый размер TFT."
+  "firmware": "https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.32/DISTILLER_Pro.ino.bin",
+  "sha256": "019d30b4f519ff26728caa174e1daf6cb7a646216b912dbb251ca41e35180193",
+  "changelog": "Карточка ESP32-C3: процессор, память, Wi-Fi, IP и переход в диагностику. Финальная полировка интерфейса."
 }
