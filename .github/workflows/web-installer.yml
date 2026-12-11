@@ -1,6 +1,9 @@
 name: Web Installer — publish existing verified USB images
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/scripts/publish-browser-ota.py', '.github/workflows/web-installer.yml']
   release:
     types: [published]
 permissions:
@@ -28,6 +31,8 @@ jobs:
           mkdir -p site
           cp -a docs/. site/
           python3 .github/scripts/web_factory.py catalog --root site/install --repo "$GITHUB_REPOSITORY"
+          python3 .github/scripts/publish-browser-ota.py site "$GITHUB_REPOSITORY"
+          test -f site/ota/manifest.json
           test -f site/demo/index.html
           test -f site/index.html
       - uses: actions/upload-pages-artifact@v3
