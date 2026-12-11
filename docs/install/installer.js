@@ -19,9 +19,9 @@ $('browser').textContent=supported?'Поддержка Web Serial обнаруж
     if(!Array.isArray(data.versions))throw Error('Неверный каталог');
     entries=data.versions.filter(x=>x&&/^[vV]\d+\.\d+\.\d+$/.test(x.tag)&&x.version===x.tag.slice(1)&&x.version!=='1.1.18'&&x.manifest===`firmware/${x.tag}/manifest.json`&&x.bin===`firmware/${x.tag}/DISTILLER_Pro.factory.bin`&&Number.isInteger(x.size)&&x.size>=98304&&x.size<=4194304&&/^[a-f0-9]{64}$/.test(x.sha256)).sort((a,b)=>{const av=a.version.split('.').map(Number),bv=b.version.split('.').map(Number);return bv[0]-av[0]||bv[1]-av[1]||bv[2]-av[2];}).slice(0,1);
     $('versions').replaceChildren();
-    for(const [i,x] of entries.entries()){const o=document.createElement('option');o.value=x.tag;o.textContent=`V${x.version}${i===0?' — последняя стабильная':''}`;$('versions').append(o);}
+    for(const [i,x] of entries.entries()){const o=document.createElement('option');o.value=x.tag;o.textContent=`V${x.version}${i===0?' — последний доступный USB-образ':''}`;$('versions').append(o);}
     if(!entries.length){const o=document.createElement('option');o.textContent='USB-образ ещё не опубликован';$('versions').append(o);$('status').textContent='Прошивка станет доступна после успешной сборки и публикации полного USB-образа.';}
-    else {$('versions').disabled=true;$('status').textContent='Доступен актуальный стабильный USB-образ.';}
+    else {$('versions').disabled=true;$('status').textContent='Доступен последний опубликованный полный USB-образ. Версия OTA может быть новее.';}
     update();
   }catch(e){$('versions').replaceChildren(new Option('Каталог недоступен'));$('status').textContent='Не удалось загрузить каталог. Повторите позже или откройте релизы.';update();return;}
   if(!supported||!entries.length)return;

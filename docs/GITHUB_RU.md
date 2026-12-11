@@ -18,8 +18,10 @@
 
 ## Публикация нового релиза
 
+Актуальная процедура, закреплённые версии и восстановление V1.1.22: [Стабильная сборка](STABLE_BUILD_RU.md).
+
 1. Сохраните архив исходников и текущий рабочий BIN.
-2. Запустите GitHub Actions `DISTILLER PRO ESP32-C3 checks`. Профиль: Arduino ESP32 core 3.2.1, ESP32C3 Dev Module, Flash 4 MB, Minimal SPIFFS.
+2. Запустите GitHub Actions `Stable ESP32-C3 checks`. Профиль: Arduino ESP32 core 3.2.1, ESP32C3 Dev Module, Flash 4 MB, Minimal SPIFFS.
 3. Проверьте успешную сборку, размер приложения и работу на физической ESP32-C3: датчики, меню, сеть, звук, резервную копию и ручной откат.
 4. Опубликуйте обычный релиз с новым уникальным тегом `V<major>.<minor>.<patch>` без отметки Pre-release. Вложения: `DISTILLER_Pro.ino.bin` и ZIP исходников; полный factory BIN публикуйте отдельно при наличии проверенного образа. Не заменяйте ранее опубликованный BIN молча.
 5. Если используется старый `version.json`, обновляйте его только после публикации фактического BIN. Генератор: `DISTILLER_Pro/tools/make_release_manifest.py` (параметры `--tag` и `--channel stable`). Современный GitHub OTA использует Releases API.

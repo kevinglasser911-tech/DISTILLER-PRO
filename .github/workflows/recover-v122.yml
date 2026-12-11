@@ -1,0 +1,92 @@
+name: Recover published V1.1.22 sources
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/recover-v122.yml']
+permissions:
+  contents: write
+concurrency:
+  group: recover-v122
+  cancel-in-progress: false
+jobs:
+  recover:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Download original release assets and verify digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release122" "$RUNNER_TEMP/source122"
+          gh release download V1.1.22 --repo "$GITHUB_REPOSITORY" --pattern 'DISTILLER_PRO_V1_1_22_SMART_UI.zip' --pattern 'DISTILLER_Pro.ino.bin' --dir "$RUNNER_TEMP/release122"
+          cd "$RUNNER_TEMP/release122"
+          echo '11eeb4092cdf959a8c0f338e078183ebb48878c23f912669e8e9383d8035e073  DISTILLER_PRO_V1_1_22_SMART_UI.zip' | sha256sum -c -
+          echo '261aa2f1ef05c2c9ac23231371e40725d7a0278fcaf6e0bec1b0fb139091ea44  DISTILLER_Pro.ino.bin' | sha256sum -c -
+          python3 - <<'PY'
+          import zipfile, stat, os
+          from pathlib import Path, PurePosixPath
+          root = Path(os.environ['RUNNER_TEMP'])
+          with zipfile.ZipFile(root/'release122'/'DISTILLER_PRO_V1_1_22_SMART_UI.zip') as z:
+              for item in z.infolist():
+                  p = PurePosixPath(item.filename)
+                  if p.is_absolute() or '..' in p.parts or '\\' in item.filename or stat.S_ISLNK(item.external_attr >> 16):
+                      raise ValueError(f'Unsafe archive entry {item.filename}')
+              z.extractall(root/'source122')
+          PY
+      - name: Restore exact release source and verify version
+        run: |
+          set -euo pipefail
+          current="$(grep -m1 '^#define DISTILLER_FIRMWARE_VERSION ' DISTILLER_Pro/DISTILLER_Pro.ino)"
+          case "$current" in
+            *'"V1.1.21-C3"'*|*'"V1.1.22-C3"'*) ;;
+            *) echo "Refusing to overwrite newer or unknown sources: $current"; exit 1 ;;
+          esac
+          mapfile -t sketches < <(find "$RUNNER_TEMP/source122" -type f -path '*/DISTILLER_Pro/DISTILLER_Pro.ino')
+          test "${#sketches[@]}" = 1
+          src="$(dirname "${sketches[0]}")"
+          grep -Fx '#define DISTILLER_FIRMWARE_VERSION "V1.1.22-C3"' "$src/DISTILLER_Pro.ino"
+          rsync -a --delete "$src/" DISTILLER_Pro/
+          cp .github/scripts/web_factory.py DISTILLER_Pro/tools/web_factory.py
+          python3 DISTILLER_Pro/tools/make_release_manifest.py "$RUNNER_TEMP/release122/DISTILLER_Pro.ino.bin" --tag V1.1.22 --channel stable --notes 'SMART UI: Telegram, Home Assistant, Wi-Fi и оптимизация сетевых задач.' --output version.json
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: '1.2.2'
+      - name: Install pinned toolchain
+        run: bash .github/scripts/install-stable-toolchain.sh
+      - name: Build and verify restored sources
+        run: bash .github/scripts/build-stable.sh
+      - name: Compare original OTA with reconstructed build
+        run: |
+          set -euo pipefail
+          if cmp -s build/DISTILLER_Pro.ino.bin "$RUNNER_TEMP/release122/DISTILLER_Pro.ino.bin"; then
+            echo 'Published OTA: byte-identical' | tee -a build/BUILD-INFO.txt
+          else
+            echo 'Published OTA: NOT byte-identical; rebuilt image is a test candidate only' | tee -a build/BUILD-INFO.txt
+          fi
+          echo 'Published source ZIP SHA256: 11eeb4092cdf959a8c0f338e078183ebb48878c23f912669e8e9383d8035e073' >> build/BUILD-INFO.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DISTILLER-PRO-V1.1.22-recovered-test-only
+          path: |
+            build/DISTILLER_Pro.ino.bin
+            build/DISTILLER_Pro.factory.bin
+            build/SHA256SUMS.txt
+            build/BUILD-INFO.txt
+          if-no-files-found: error
+      - name: Sync verified snapshot to main without rewriting release tag
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A -- DISTILLER_Pro version.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'Restore and compile exact V1.1.22 release source archive'
+          fi
+          git push origin HEAD:refs/heads/main
+          # Never move existing tags or replace published assets.

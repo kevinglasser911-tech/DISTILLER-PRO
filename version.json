@@ -1,10 +1,10 @@
 {
   "project": "DISTILLER PRO",
   "board": "ESP32-C3",
-  "version": "29.0",
+  "version": "1.1.22",
   "channel": "stable",
   "available": true,
-  "firmware": "https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/v29.0/DISTILLER_Pro.ino.bin",
-  "sha256": "98b587324af2a62e90e184de1f6b53261009eb84b21f67e75c0a8855a44671ee",
-  "changelog": "Обновленный интерфейс, компактный режим, мониторинг, настраиваемые карточки и подробное руководство."
+  "firmware": "https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.22/DISTILLER_Pro.ino.bin",
+  "sha256": "261aa2f1ef05c2c9ac23231371e40725d7a0278fcaf6e0bec1b0fb139091ea44",
+  "changelog": "SMART UI: Telegram, Home Assistant, Wi-Fi и оптимизация сетевых задач."
 }
