@@ -1,4 +1,4 @@
-name: V1.1.27 HA and Telegram final candidate (manual BIN)
+name: V1.1.28 OTA final candidate (manual BIN)
 on:
   push:
     branches: [beta-hacs-v1.1.25]
@@ -17,7 +17,7 @@ jobs:
           fetch-depth: 0
       - name: Confirm unrelated firmware modules unchanged
         run: |
-          git diff --exit-code e9fd9b06dd50b8d3076d995a54d4a033ba6e18b9 -- DISTILLER_Pro/telegram_bot114.h DISTILLER_Pro/online_ota.h DISTILLER_Pro/ota_update.h DISTILLER_Pro/reliability.h DISTILLER_Pro/sensor_link112.h version.json docs/install docs/demo
+          git diff --exit-code e9fd9b06dd50b8d3076d995a54d4a033ba6e18b9 -- DISTILLER_Pro/telegram_bot114.h DISTILLER_Pro/ota_update.h DISTILLER_Pro/reliability.h DISTILLER_Pro/sensor_link112.h version.json docs/install docs/demo
       - name: Install host Telegram parser test dependency
         run: sudo apt-get update && sudo apt-get install -y libcjson1
       - name: Validate generated web and HACS contract
@@ -43,14 +43,14 @@ jobs:
       - name: Compile and verify beta BIN
         run: |
           arduino-cli compile --fqbn esp32:esp32:esp32c3:FlashSize=4M,PartitionScheme=min_spiffs,CDCOnBoot=cdc --output-dir build DISTILLER_Pro
-          python3 .github/scripts/web_factory.py verify build/DISTILLER_Pro.ino.merged.bin --tag V1.1.27 --app build/DISTILLER_Pro.ino.bin
+          python3 .github/scripts/web_factory.py verify build/DISTILLER_Pro.ino.merged.bin --tag V1.1.28 --app build/DISTILLER_Pro.ino.bin
           mkdir -p package
-          cp build/DISTILLER_Pro.ino.bin package/DISTILLER-PRO-V1.1.27-beta-C3.bin
+          cp build/DISTILLER_Pro.ino.bin package/DISTILLER-PRO-V1.1.28-beta-C3.bin
           find package -name __pycache__ -type d -prune -exec rm -rf {} +
           cp HACS_BETA_RU.md package/
-          (cd package && sha256sum DISTILLER-PRO-V1.1.27-beta-C3.bin > SHA256SUMS.txt)
+          (cd package && sha256sum DISTILLER-PRO-V1.1.28-beta-C3.bin > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: DISTILLER-PRO-V1.1.27-beta-HA-Telegram-manual-only
+          name: DISTILLER-PRO-V1.1.28-beta-final-manual-only
           path: package/
           if-no-files-found: error

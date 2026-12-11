@@ -30,7 +30,7 @@ static void onlineSample115(){}
 static bool onlineTransient(){return onlineHttpStatus==0;}
 static void onlineText(char* dst,size_t n,const char* s){snprintf(dst,n,"%s",s);}
 static void onlineFailure(char* dst,size_t n){onlineText(dst,n,"rate limited");}
-static int* onlineOpen(const String& url,int64_t& len){++calls;cursor=0;paused=false;if(fallback&&url.find("per_page=1")!=std::string::npos)body="[{\"v\":4}]";if(limited){onlineHttpStatus=429;return nullptr;}onlineHttpStatus=200;len=body.size();static int c;return &c;}
+static int* onlineOpen(const String& url,int64_t& len){++calls;cursor=0;paused=false;if(url.find("/releases/latest")!=std::string::npos){if(fallback)body="{\"v\":4}";}else assert(url.find("per_page=8")!=std::string::npos);if(limited){onlineHttpStatus=429;return nullptr;}onlineHttpStatus=200;len=body.size();static int c;return &c;}
 static bool esp_http_client_is_complete_data_received(int*){return cursor==body.size();}
 static int esp_http_client_read(int*,char* dst,size_t cap){if(alwaysZero)return 0;if(pauseRead&&!paused){paused=true;return -ESP_ERR_HTTP_EAGAIN;}size_t n=std::min((size_t)17,std::min(cap,body.size()-cursor));memcpy(dst,body.data()+cursor,n);cursor+=n;return (int)n;}
 static void onlineClose(int*){}
@@ -41,6 +41,9 @@ int main(){OnlineResult r={};body="[{\"v\":1},{\"v\":3},{\"v\":2},{\"v\":3}]";as
  body="[]";calls=0;assert(!onlineReadCatalog(r)&&calls==1&&r.catalog.complete&&!r.catalog.count);
  body="[{\"v\":1}";calls=0;assert(!onlineReadCatalog(r)&&calls==2&&r.catalog.partial&&onlineHttpStatus==200);
  calls=0;body="[{\"v\":1}";fallback=true;assert(onlineReadCatalog(r)&&calls==2&&r.catalog.limited&&r.catalog.complete&&strstr(r.catalog.fallbackReason,"незавершённый JSON")&&!strcmp(r.catalog.items[0].version,"V1.0.4-C3"));fallback=false;
+ // A malformed list must not be accepted as the canonical single latest object.
+ body="[{\"v\":1}";calls=0;assert(!onlineReadCatalog(r)&&calls==2&&r.catalog.partial);
+ body="[{\"v\":1},{\"v\":4}]";
  calls=0;pauseRead=true;assert(onlineReadCatalog(r)&&calls==1&&r.catalog.complete);pauseRead=false;
  calls=0;alwaysZero=true;assert(!onlineReadCatalog(r)&&calls==2&&strstr(r.message,"тайм-аут"));alwaysZero=false;
  lowRam=true;calls=0;assert(!onlineReadCatalog(r)&&calls==2&&strstr(r.message,"RAM"));lowRam=false;

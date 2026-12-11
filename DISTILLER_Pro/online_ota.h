@@ -166,11 +166,12 @@ static esp_http_client_handle_t onlineOpen(String url,int64_t& length){
   }onlineText(onlineNetError,sizeof(onlineNetError),"GitHub: превышен предел перенаправлений или операция отменена");return nullptr;
 }
 static void onlineClose(esp_http_client_handle_t c){if(c){esp_http_client_close(c);esp_http_client_cleanup(c);}}
-// Request eight recent releases; fall back to one on transport/parse failure.
+// Request eight recent releases; on failure use GitHub's canonical latest stable release.
 static bool onlineReadCatalogOnce(OnlineResult& result, unsigned pageLimit){
   auto& cat=result.catalog;onlineClearCatalog(cat);onlineScanned.store(0);size_t notesUsed=0;
-  String url=String(onlineReleaseUrl); if(pageLimit!=onlinePageLimit){url.remove(url.lastIndexOf('=')+1);url+=String(pageLimit);} int64_t len=0;auto client=onlineOpen(url,len);if(!client){cat.partial=true;onlineFailure(result.message,sizeof(result.message));return false;}
-  OnlineArray107 stream(2048);char chunk[1024];size_t received=0;bool ok=true;uint32_t started=millis(),lastData=started;const char* failure=nullptr;
+  const bool latestOnly=pageLimit==1;
+  String url=String(onlineReleaseUrl); if(latestOnly){url.remove(url.lastIndexOf('?'));url+="/latest";} int64_t len=0;auto client=onlineOpen(url,len);if(!client){cat.partial=true;onlineFailure(result.message,sizeof(result.message));return false;}
+  OnlineArray107 stream(2048);bool latestStarted=false,latestEnded=false;if(latestOnly)stream.push('[');char chunk[1024];size_t received=0;bool ok=true;uint32_t started=millis(),lastData=started;const char* failure=nullptr;
   while(ok&&!onlineCancel.load()&&millis()-started<90000UL){
     if(esp_http_client_is_complete_data_received(client))break;
     int got=esp_http_client_read(client,chunk,sizeof(chunk));
@@ -179,7 +180,8 @@ static bool onlineReadCatalogOnce(OnlineResult& result, unsigned pageLimit){
     if(got<0){failure="ошибка чтения HTTPS";ok=false;break;}lastData=millis();
     received+=(size_t)got;if(received>1024UL*1024UL){failure="размер HTTP более 1 МБ";ok=false;break;}
     for(int k=0;k<got;k++){
-      int state=stream.push(chunk[k]);if(state<0){failure=stream.error();ok=false;break;}if(!state)continue;
+      if(latestOnly){const char c=chunk[k];const bool ws=c==' '||c=='\t'||c=='\r'||c=='\n';if(!latestStarted&&!ws){if(c!='{'){failure="ожидался объект последнего релиза";ok=false;break;}latestStarted=true;}if(latestEnded&&!ws){failure="лишние данные после последнего релиза";ok=false;break;}}
+      int state=stream.push(chunk[k]);if(state<0){failure=stream.error();ok=false;break;}if(!state)continue;if(latestOnly)latestEnded=true;
       ++cat.scanned;onlineScanned.store(cat.scanned);if(cat.scanned>pageLimit){failure="слишком много релизов в ответе";ok=false;break;}
       onlineSample115();
       if(ESP.getFreeHeap()<30000||ESP.getMaxAllocHeap()<8000){failure="мало RAM для безопасного разбора JSON";ok=false;break;}
@@ -198,6 +200,7 @@ static bool onlineReadCatalogOnce(OnlineResult& result, unsigned pageLimit){
       if(r.notes)notesUsed+=strlen(r.notes.get());cat.items[pos]=std::move(r);
     }vTaskDelay(1);
   }
+  if(latestOnly&&latestEnded&&ok&&!failure)stream.push(']');
   const bool completeHttp=esp_http_client_is_complete_data_received(client);
   if(!failure){if(onlineCancel.load())failure="операция отменена";else if(millis()-started>=90000UL&&!completeHttp)failure="общий тайм-аут";else if(!completeHttp)failure="HTTP не завершён";else if(len>0&&received!=(size_t)len)failure="не совпал Content-Length";else if(!stream.done())failure="незавершённый JSON";}
   ok=ok&&!failure&&completeHttp&&stream.done();onlineClose(client);
@@ -207,7 +210,7 @@ static bool onlineReadCatalogOnce(OnlineResult& result, unsigned pageLimit){
   return ok&&cat.count>0;
 }
 static bool onlineReadCatalog(OnlineResult& result){
-  // Try a smaller, independently complete list; never install from a truncated response.
+  // Fall back to the official /releases/latest object, not the first unordered list item.
   const unsigned sizes[]={onlinePageLimit,1};char firstFailure[128]={};
   for(unsigned attempt=0;attempt<2&&!onlineCancel.load();++attempt){
     if(onlineReadCatalogOnce(result,sizes[attempt])){if(attempt)onlineText(result.catalog.fallbackReason,sizeof(result.catalog.fallbackReason),firstFailure);return true;}
@@ -319,7 +322,7 @@ static void onlineTick(){
       if(ok&&(!onlineResult.catalog.partial||onlineResult.catalog.count>=onlineCatalog.count)){
         onlineCatalog=std::move(onlineResult.catalog);onlineCatalogStale=false;int order=otaCompareVersion(onlineCatalog.items[0].version,DISTILLER_FIRMWARE_VERSION);onlineState=order>0?"available":"current";
         if(onlineCatalog.partial){snprintf(onlineMessage,sizeof(onlineMessage),"Список неполный: %u версий. Повторите поиск",onlineCatalog.count);}
-        else if(onlineCatalog.fallbackReason[0])onlineText(onlineMessage,sizeof(onlineMessage),"Получен сокращённый список: полный запрос не завершился. Причина в деталях ниже");
+        else if(onlineCatalog.fallbackReason[0])onlineText(onlineMessage,sizeof(onlineMessage),"Получен последний стабильный релиз GitHub; полный список недоступен. Причина в деталях ниже");
         else if(onlineCatalog.limited)onlineText(onlineMessage,sizeof(onlineMessage),"Получена первая страница каталога. Остальные релизы проверяйте на GitHub");
         else onlineText(onlineMessage,sizeof(onlineMessage),order>0?"Доступна новая версия":order==0?"Установлена актуальная версия. Можно переустановить":"Новых версий нет. Доступен откат");}
       else{onlineState="error";if(!onlineCancel.load()&&onlineResult.catalog.complete&&!ok){onlineClearCatalog(onlineCatalog);onlineCatalogStale=false;}else onlineCatalogStale=onlineCatalog.count>0;onlineText(onlineMessage,sizeof(onlineMessage),onlineCancel.load()?"Операция отменена":onlineResult.message[0]?onlineResult.message:"Список не получен. Повторите поиск");}
