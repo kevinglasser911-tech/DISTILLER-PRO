@@ -364,7 +364,7 @@ body.dp-compact #settings .settings-flat .setting-row{min-height:54px;padding:7p
 .ctrl-gauge svg{width:min(100%,68px);height:auto;grid-area:1/1}
 .ctrl-gauge strong{grid-area:1/1;align-self:center;font-size:15px;font-variant-numeric:tabular-nums;color:var(--text);line-height:1}
 .ctrl-gauge small{font-size:10px;line-height:1.3;color:var(--muted);white-space:nowrap}
-.ctrl-gauge circle{fill:none;stroke-width:4;stroke-linecap:round}.ctrl-track{stroke:var(--line)}.ctrl-progress{stroke:currentColor;transition:stroke-dashoffset .45s ease,stroke .3s ease}
+.ctrl-gauge circle{fill:none;stroke-width:4;stroke-linecap:round}.ctrl-track{stroke:var(--line)}.ctrl-progress{stroke:currentColor;transition:stroke-dashoffset .45s ease,stroke .3s ease,opacity .2s ease;opacity:0}
 .ctrl-gauge[data-level="good"]{color:var(--green)}.ctrl-gauge[data-level="warn"]{color:var(--amber)}.ctrl-gauge[data-level="bad"]{color:var(--red)}
 .ctrl-foot{border-top:1px solid var(--line);padding-top:5px;color:var(--muted)}
 .ctrl-wifi{display:flex;flex:none;color:var(--muted)}.ctrl-wifi[data-level="good"]{color:var(--green)}.ctrl-wifi[data-level="warn"]{color:var(--amber)}.ctrl-wifi[data-level="bad"]{color:var(--red)}
@@ -372,6 +372,7 @@ body.dp-compact #settings .settings-flat .setting-row{min-height:54px;padding:7p
 .ctrl-ip{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;flex:1}
 .ctrl-diag{border:0;background:transparent;color:var(--muted);border-radius:8px;display:grid;place-items:center;min-height:32px;min-width:32px;padding:4px;cursor:pointer;flex:none}
 .ctrl-diag:hover,.ctrl-diag:focus-visible{background:var(--panel);color:var(--accent);outline:1px solid var(--accent)}
+@media(min-width:761px){#healthBar #chip0[data-level="good"]{display:none}}
 .drawer-health{display:none}
 @media(max-width:760px){#mobileMenu:not([hidden]){display:flex;flex-direction:column;gap:10px}.drawer-health{display:block;margin-top:auto;flex:none}.drawer-health .ctrl-diag{min-width:44px;min-height:44px}.drawer-health .ctrl-gauge svg{width:68px}}
 .dp-no-motion .ctrl-progress,.dp-no-motion .ctrl-wifi [data-controller-arc]{transition:none}
@@ -773,28 +774,33 @@ function sensorName(ch){return (window.lastStatusSensors||[]).find(x=>Number(x.c
 function refreshSensorNames(){document.querySelectorAll('[data-sensor-label]').forEach(el=>{const name=sensorName(Number(el.dataset.sensorLabel));if(el.textContent!==name)el.textContent=name;});const order=document.querySelector('[data-p257=sensorOrder]');if(order){const names=[[1,2,3],[1,3,2],[2,1,3],[2,3,1],[3,1,2],[3,2,1]];[...order.options].forEach((o,i)=>{const label=names[i].map(sensorName).join(' → ');if(o.textContent!==label)o.textContent=label;});}}
 function wifiQuality(r){return typeof r!=='number'||!Number.isFinite(r)||r>=0?'Нет Wi-Fi':Math.max(0,Math.min(100,Math.round(2*(r+100))))+'%';}
 
+function controllerPanelIp(fallback){
+ const host=location.hostname;
+ return /^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)?host:(fallback||'—');
+}
+function setControllerPanelIp(ip){
+ document.querySelectorAll('[data-controller-ip]').forEach(el=>{if(el.textContent!==ip)el.textContent=ip;el.title=ip;});
+}
 function renderControllerHealth(d){
  const finite=v=>typeof v==='number'&&Number.isFinite(v),valid=v=>finite(v)&&v>=0&&v<=100;
  const cpu=valid(d?.cpuLoad)?Math.round(d.cpuLoad):null;
  const heap=d&&finite(d.heapFree)&&finite(d.heapTotal)&&d.heapTotal>0&&d.heapFree>=0&&d.heapFree<=d.heapTotal?Math.round((1-d.heapFree/d.heapTotal)*100):null;
  const r=d?.wifiRssi,wifi=finite(r)&&r<0,strength=wifi?(r>=-60?3:r>=-70?2:r>=-80?1:0):-1;
- const host=location.hostname,localIp=/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)?host:'';
- const ip=d?(localIp||d.panelIp||d.staIp||d.ip||'—'):null;
+ if(d)setControllerPanelIp(controllerPanelIp(d.panelIp||d.staIp||d.ip));
  for(const card of document.querySelectorAll('.controller-health')){
   card.dataset.link=d?'online':'offline';const dot=card.querySelector('.ctrl-dot'),link=d?'Связь с контроллером установлена':'Нет свежих данных';
   dot.title=link;dot.setAttribute('aria-label',link);
-  for(const [key,value,label] of [['cpu',cpu,'Процессор: оценка по выборкам FreeRTOS'],['heap',heap,'Занято динамической RAM (Heap)']]){
+  for(const [key,value,label] of [['cpu',cpu,'Процессор: приблизительная загрузка по выборкам FreeRTOS'],['heap',heap,'Занято динамической RAM (Heap)']]){
    const g=card.querySelector('[data-controller-metric="'+key+'"]'),v=g.querySelector('[data-controller-value]');
-   v.textContent=value===null?'—':(key==='cpu'?'≈':'')+value+'%';
+   const shown=value===null?'—':value+'%';if(v.textContent!==shown)v.textContent=shown;
    g.dataset.level=value===null?'muted':value>=90?'bad':value>=75?'warn':'good';
-   g.querySelector('.ctrl-progress').setAttribute('stroke-dashoffset',String(100-(value??0)));
+   const ring=g.querySelector('.ctrl-progress');ring.setAttribute('stroke-dashoffset',String(100-(value??0)));ring.style.opacity=value===null||value===0?'0':'1';
    g.title=label+(value===null?' · нет данных':' · '+value+'%');g.setAttribute('aria-label',g.title);
   }
   const w=card.querySelector('.ctrl-wifi');w.dataset.level=wifi?(r>=-70?'good':r>=-80?'warn':'bad'):'muted';
   w.title=wifi?'Wi-Fi: '+r+' dBm':d?.wifiApEnabled?'Точка доступа · RSSI клиента недоступен':'Нет данных Wi-Fi';
   w.setAttribute('aria-label',w.title);
   w.querySelectorAll('[data-controller-arc]').forEach(a=>a.style.opacity=Number(a.dataset.controllerArc)<=strength?'1':'.24');
-  if(ip){const el=card.querySelector('[data-controller-ip]');el.textContent=ip;el.title=ip;}
  }
 }
 document.querySelectorAll('.ctrl-diag').forEach(b=>b.addEventListener('click',()=>{if(!$('mobileMenu').hidden)$('mobileMenuClose').click();openSetting271(17);}));
@@ -1052,7 +1058,7 @@ function renderNetworkOverview(d){
  const badge=$('networkBadge');badge.className='network-badge '+(connected?'online':(ap?'backup':'offline'));
  badge.textContent=connected?'ДОМАШНЯЯ СЕТЬ':(ap?'ТОЧКА ДОСТУПА':'НЕТ СЕТИ');
  $('networkUpdated').textContent='Проверено: '+new Date().toLocaleTimeString();
- if($('ip'))$('ip').textContent=ip!=='—'?ip:(ap?'192.168.4.1':'нет IP');
+ setControllerPanelIp(controllerPanelIp(ip!=='—'?ip:(ap?'192.168.4.1':'—')));
 }
 $('setupWifiButton').onclick=()=>{document.querySelector('[data-page="settings"]').click();showSetting(2);};
 async function refreshNetworkOverview(){if(wifiOverviewInFlight||wifiFetchInFlight||wifiSubmitInFlight)return;wifiOverviewInFlight=true;try{const r=await apiFetch('/api/wifi',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);renderNetworkOverview(await r.json());}catch(e){$('networkMode').textContent='Не удалось проверить сеть';$('networkBadge').className='network-badge offline';$('networkBadge').textContent='НЕТ ДАННЫХ';$('networkUpdated').textContent='Проверка не удалась: '+(e.message||'ошибка');}finally{wifiOverviewInFlight=false;}}
