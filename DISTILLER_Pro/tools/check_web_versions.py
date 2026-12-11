@@ -11,15 +11,15 @@ assert gzip.decompress(gz)==raw,'Actual firmware GZIP differs from HTML source'
 info=re.search(r'DISTILLER_WEB_BUILD_INFO\[\] PROGMEM =\s*(".*?");',h,re.S)
 assert info, 'Missing version info'
 meta=json.loads(json.loads(info.group(1)))
-assert meta['version']=='V1.1.29' and meta['storedCopies']==1
+assert meta['version']=='V1.1.31' and meta['storedCopies']==1
 assert meta['htmlSha256']==hashlib.sha256(raw).hexdigest()
 assert meta['plainBytes']==len(raw) and meta['gzipBytes']==len(gz)
 assert 'DISTILLER_PRO_WEB_PAGE[]' not in h
-assert b'WEB V1.1.29' in raw
+assert b'WEB V1.1.31' in raw
 assert b'System notification' not in raw
-print('PASS: V1.1.29, GZIP-only, all bytes and SHA256 match')
+print('PASS: V1.1.31, GZIP-only, all bytes and SHA256 match')
 
 assert b'V1.1.28-beta.1' not in raw and b'Beta \xc2\xb7' not in raw
-assert b'Stable \xc2\xb7 V1.1.29' in raw
-assert '#define DISTILLER_FIRMWARE_VERSION "V1.1.29-C3"' in (root/'DISTILLER_Pro.ino').read_text()
-assert 'X-Web-UI-Version: V1.1.29' in (root/'DISTILLER_Pro.ino').read_text()
+assert b'Stable \xc2\xb7 V1.1.31' in raw
+assert '#define DISTILLER_FIRMWARE_VERSION "V1.1.31-C3"' in (root/'DISTILLER_Pro.ino').read_text()
+assert 'X-Web-UI-Version: V1.1.31' in (root/'DISTILLER_Pro.ino').read_text()

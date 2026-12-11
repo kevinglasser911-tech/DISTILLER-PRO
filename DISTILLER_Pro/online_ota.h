@@ -368,6 +368,7 @@ static void onlineRoutes(){
       onlineCancel.store(true);onlineText(onlineMessage,sizeof(onlineMessage),"Отмена операции…");onlineSend();return;
     }
     if(!requireUiRequest())return;if(!jsonCanQueue115()){jsonBusyReply115();return;}onlineInit();String action=webServer.arg("action");
+    if(action=="check"||action=="install"){webServer.send(409,"application/json; charset=utf-8","{\"ok\":false,\"message\":\"Обновите страницу: интернет-OTA теперь через браузер\"}");return;}
     if(action=="repo"){
       if(onlineOtaBusy||otaStarted||otaRebootAt||strcmp(onlineState,"rebooting")==0){onlineSend(409);return;}
       String value=webServer.arg("repo");value.trim();char repo[onlineRepoCapacity];

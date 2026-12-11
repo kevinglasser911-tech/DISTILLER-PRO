@@ -24,7 +24,7 @@ h = (root/'distiller_pro_web_page.h').read_text()
 m = re.search(r'DISTILLER_WEB_BUILD_INFO\[\] PROGMEM =\s*(".*?");', h, re.S)
 assert m and json.loads(json.loads(m.group(1)))['version'] == 'V'+sys.argv[1], 'WEB and firmware version mismatch'
 PY
-for test in test_ota_guard.py test_release_catalog.py test_v119_eeprom.py test_v119_storage.py test_wifi_trial.py test_wifi_storage124.py test_ha_payload.py test_telegram_bot114.py test_tg_time128.py; do
+for test in test_browser_ota131.py test_browser_flow131.py test_tft_font130.py test_ota_guard.py test_release_catalog.py test_v119_eeprom.py test_v119_storage.py test_wifi_trial.py test_wifi_storage124.py test_ha_payload.py test_telegram_bot114.py test_tg_time128.py; do
   python3 "DISTILLER_Pro/tools/$test"
 done
 arduino-cli compile --fqbn esp32:esp32:esp32c3:FlashSize=4M,PartitionScheme=min_spiffs,CDCOnBoot=cdc --output-dir "$out" DISTILLER_Pro

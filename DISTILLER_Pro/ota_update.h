@@ -1,5 +1,6 @@
 #pragma once
 #include <Update.h>
+#include <mbedtls/sha256.h>
 #include <esp_ota_ops.h>
 #include "ota_guard.h"
 
@@ -11,6 +12,28 @@ static int otaHttpCode=400;
 static const char* otaMessage="Выберите файл прошивки";
 
 static bool otaOlderAllowed=false;
+// Browser OTA: HTTPS terminates in the browser. Check the streamed bytes
+// before Update.end can select the new boot partition. No TLS heap needed.
+static mbedtls_sha256_context otaSha131;
+static bool otaShaActive131=false,otaVerified131=false;
+static char otaExpectedSha131[65]={},otaExpectedVersion131[32]={};
+static void otaClearDigest131(){
+  if(otaShaActive131)mbedtls_sha256_free(&otaSha131);
+  otaShaActive131=false;otaVerified131=false;otaExpectedSha131[0]=otaExpectedVersion131[0]=0;
+}
+static bool otaDigestBegin131(const String& sha,const String& version){
+  if(sha.length()!=64||version.length()==0||version.length()>=sizeof(otaExpectedVersion131))return false;
+  for(size_t i=0;i<64;i++){char c=sha[i];if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')))return false;}
+  if(otaCompareVersion(version.c_str(),DISTILLER_FIRMWARE_VERSION)<=0)return false;
+  sha.toCharArray(otaExpectedSha131,sizeof(otaExpectedSha131));version.toCharArray(otaExpectedVersion131,sizeof(otaExpectedVersion131));
+  mbedtls_sha256_init(&otaSha131);otaShaActive131=true;
+  return mbedtls_sha256_starts(&otaSha131,0)==0;
+}
+static bool otaDigestFinish131(){
+  uint8_t digest[32];if(mbedtls_sha256_finish(&otaSha131,digest)!=0)return false;
+  char hex[65];for(unsigned i=0;i<32;i++)snprintf(hex+i*2,3,"%02x",(unsigned)digest[i]);
+  return !strcmp(hex,otaExpectedSha131);
+}
 static constexpr bool otaAutoRollbackSupported116(){
 #if defined(CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE) && CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
   return true;
@@ -57,6 +80,7 @@ static bool otaIdle(){
 }
 static void otaFail(int code,const char* msg){
   if(otaStarted)Update.abort();
+  otaClearDigest131();
   const bool held=network117.owner()==NET_LOCAL117;network117.release(NET_LOCAL117);if(held&&!onlineOtaBusy)haPause116.store(false);otaStarted=false;otaComplete=false;otaHttpCode=code;otaMessage=msg;
 }
 // Not authentication: custom header prevents ordinary cross-origin HTML form uploads.
@@ -65,7 +89,7 @@ static void otaUpload(){
   HTTPUpload &u=webServer.upload();
   if(u.status==UPLOAD_FILE_START){
     if(otaSeen){otaFail(400,"Допускается только один файл");return;}
-    otaSeen=true;otaComplete=false;otaWritten=0;otaExpected=0;otaHeaderUsed=0;otaScan=OtaMarkerScan{};otaOlderAllowed=webServer.header("X-OTA-Older")=="1";
+    otaClearDigest131();otaSeen=true;otaComplete=false;otaWritten=0;otaExpected=0;otaHeaderUsed=0;otaScan=OtaMarkerScan{};otaOlderAllowed=webServer.header("X-OTA-Older")=="1";
     if(!otaRequestOk()){otaFail(403,"Откройте штатную веб-панель для обновления");return;}
     if(!otaIdle()){otaFail(409,"Остановите процесс и дождитесь завершения сетевых операций");return;}
     if(recoveryOnly && digitalRead(ENC_KEY_PIN)!=LOW){otaFail(403,"В аварийном режиме удерживайте кнопку энкодера при начале загрузки");return;}
@@ -76,6 +100,11 @@ static void otaUpload(){
     for(size_t i=0;i<size.length();++i)if(size[i]<'0'||size[i]>'9'){otaFail(400,"Некорректный размер");return;}
     otaExpected=strtoul(size.c_str(),nullptr,10);
     if(otaExpected<32768||otaExpected>cap||!u.filename.endsWith(".bin")){otaFail(400,"Недопустимый размер или формат файла");return;}
+    const String expectedSha=webServer.header("X-OTA-SHA256"),expectedVersion=webServer.header("X-OTA-Version");
+    if(expectedSha.length()||expectedVersion.length()){
+      if(recoveryOnly||otaOlderAllowed||!otaDigestBegin131(expectedSha,expectedVersion)){otaFail(400,"Некорректная SHA-256 или версия интернет-обновления");return;}
+      if(!otaPowerFresh()){otaFail(409,"Подключите стабильное питание USB");return;}
+    }
     if(!network117.acquire(NET_LOCAL117)){otaFail(409,"Сеть занята, повторите загрузку");return;}
     haPause116.store(true);
     if(!recoveryOnly&&(eepromBatch||(EEPROM.dirty()&&!persistEeprom()))){otaFail(500,"Ошибка записи настроек во Flash. Обновление остановлено");return;}
@@ -83,6 +112,7 @@ static void otaUpload(){
     otaStarted=true;otaHttpCode=400;otaMessage="Незавершённая загрузка";
   }else if(u.status==UPLOAD_FILE_WRITE && otaStarted){
     if(u.currentSize>otaExpected-otaWritten){otaFail(400,"Размер не совпадает");return;}
+    if(otaShaActive131&&mbedtls_sha256_update(&otaSha131,u.buf,u.currentSize)!=0){otaFail(500,"Ошибка вычисления SHA-256");return;}
     size_t pos=0;otaScan.feed(u.buf,u.currentSize);
     if(otaHeaderUsed<sizeof(otaHeader)){while(pos<u.currentSize&&otaHeaderUsed<sizeof(otaHeader))otaHeader[otaHeaderUsed++]=u.buf[pos++];if(otaHeaderUsed==sizeof(otaHeader)){if(!otaAppHeader(otaHeader,sizeof(otaHeader))){otaFail(400,"Нужен образ приложения ESP32-C3, не bootloader или merged BIN");return;}if(Update.write(otaHeader,sizeof(otaHeader))!=sizeof(otaHeader)){otaFail(500,"Ошибка записи заголовка");return;}}}
     if(pos<u.currentSize&&Update.write(u.buf+pos,u.currentSize-pos)!=u.currentSize-pos){otaFail(500,"Ошибка записи Flash");return;}
@@ -90,6 +120,11 @@ static void otaUpload(){
   }else if(u.status==UPLOAD_FILE_END && otaStarted){
     if(otaWritten!=otaExpected||u.totalSize!=otaExpected){otaFail(400,"Файл получен не полностью");return;}
     if(!otaOlderAllowed&&otaCompareVersion(otaScan.result(),DISTILLER_FIRMWARE_VERSION)<0){otaFail(409,"Старая или неопределённая версия: требуется отдельное подтверждение");return;}
+    if(otaShaActive131){
+      if(strcmp(otaScan.result(),otaExpectedVersion131)||!otaDigestFinish131()){otaFail(400,"SHA-256 или версия образа не совпадает. Старая прошивка сохранена");return;}
+      if(!otaPowerFresh()){otaFail(409,"Питание нестабильно. Старая прошивка сохранена");return;}
+      otaVerified131=true;
+    }
     otaComplete=true; // Commit only in final POST handler.
   }else if(u.status==UPLOAD_FILE_ABORTED){
     otaFail(400,"Передача прервана");otaSeen=false;
@@ -107,13 +142,13 @@ static void otaRoutes(){
   });
   webServer.on("/api/ota",HTTP_POST,[](){ snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/ota");
     if(!otaRequestOk())otaFail(403,"Откройте штатную веб-панель для обновления");
-    else if(otaStarted && otaComplete && otaIdle()){
-      if(Update.end(false)){addWebEvent("OTA: прошивка записана, перезапуск",0);otaStarted=false;otaHttpCode=200;otaMessage="Обновление записано. Перезагрузка";otaRebootAt=millis()+1200UL;}
+    else if(otaStarted && otaComplete && otaIdle() && (!otaShaActive131||otaVerified131)){
+      if(Update.end(false)){addWebEvent(otaVerified131?"OTA: SHA-256 проверена, перезапуск":"OTA: прошивка записана, перезапуск",0);otaClearDigest131();otaStarted=false;otaHttpCode=200;otaMessage="Обновление записано. Перезагрузка";otaRebootAt=millis()+1200UL;}
       else otaFail(500,"Образ отклонён или ошибка проверки Flash");
     }else if(otaStarted)otaFail(409,"Загрузка не завершена или контроллер занят");
     else if(!otaSeen)otaFail(400,"Файл не получен");
     String j="{\"ok\":";j+=otaHttpCode==200?"true":"false";j+=",\"message\":\"";j+=otaMessage;j+="\"}";
     webServer.sendHeader("Cache-Control","no-store");webServer.send(otaHttpCode,"application/json; charset=utf-8",j);
-    network117.release(NET_LOCAL117);otaSeen=false;otaComplete=false;otaHttpCode=400;otaMessage="Выберите файл прошивки";
+    otaClearDigest131();network117.release(NET_LOCAL117);otaSeen=false;otaComplete=false;otaHttpCode=400;otaMessage="Выберите файл прошивки";
   },otaUpload);
 }

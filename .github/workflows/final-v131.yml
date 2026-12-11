@@ -1,0 +1,85 @@
+name: Final V1.1.31 — promote tested BIN and synchronize site
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/final-v131.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: final-v131-release
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify tested source and immutable candidate artifact
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code 2145ad3ec1e10c11fb567c010f8cb17923428c1f -- DISTILLER_Pro custom_components docs/demo/mock.js docs/demo/decor.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48870306465" --jq '.conclusion+" "+.head_sha' | grep -Fx 'success 2145ad3ec1e10c11fb567c010f8cb17923428c1f'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16566498499/zip" > /tmp/candidate.zip
+          echo '9c572fae7b7183bf1ff3b979b47213f7ccfc35b8bd3574e912d4ad4e616d44c0  /tmp/candidate.zip' | sha256sum -c -
+          mkdir -p /tmp/original package
+          unzip -q /tmp/candidate.zip -d /tmp/original
+          (cd /tmp/original && sha256sum -c SHA256SUMS.txt)
+          cp /tmp/original/DISTILLER-PRO-V1.1.31-C3-test.bin package/DISTILLER_Pro.ino.bin
+          gh release download V1.1.22 --pattern DISTILLER_Pro.factory.bin --dir /tmp/original
+          python3 .github/scripts/factory_v131.py /tmp/original/DISTILLER_Pro.factory.bin package/DISTILLER_Pro.ino.bin package/DISTILLER_Pro.factory.bin
+          python3 .github/scripts/web_factory.py verify package/DISTILLER_Pro.factory.bin --tag V1.1.31 --app package/DISTILLER_Pro.ino.bin
+          cmp /tmp/original/DISTILLER-PRO-V1.1.31-C3-test.bin package/DISTILLER_Pro.ino.bin
+          (cd package && sha256sum DISTILLER_Pro.ino.bin DISTILLER_Pro.factory.bin > SHA256SUMS.txt)
+          cat package/SHA256SUMS.txt
+      - name: Generate synchronized web, demo and release metadata
+        run: |
+          python3 DISTILLER_Pro/tools/build_web.py
+          python3 DISTILLER_Pro/tools/check_web_versions.py
+          python3 .github/scripts/build-demo.py
+          python3 DISTILLER_Pro/tools/make_release_manifest.py package/DISTILLER_Pro.ino.bin --tag V1.1.31 --channel stable --notes "Browser OTA: HTTPS через браузер, локальная запись с SHA-256, единый размер TFT." --output version.json
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+      - name: Verify demo and USB installer on mobile and desktop
+        run: |
+          python3 DISTILLER_Pro/tools/test_browser_ota131.py
+          python3 DISTILLER_Pro/tools/test_browser_flow131.py
+          python3 .github/scripts/test-recovery-catalog.py
+          python3 .github/scripts/test-public-site.py
+          python3 .github/scripts/test-tft-menus130.py
+      - name: Record exact sources and publish release
+        run: |
+          set -euo pipefail
+          if gh release view V1.1.31 >/dev/null 2>&1; then
+            echo "V1.1.31 already exists; refusing to overwrite a release."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add DISTILLER_Pro/distiller_pro_web_page.h docs/demo/index.html version.json
+          git commit -m "Synchronize generated V1.1.31 web, demo and release manifest"
+          git push origin HEAD:main
+          git archive --format=zip -o package/DISTILLER_PRO_V1_1_31_SOURCE.zip HEAD
+          printf 'Promoted candidate: 2145ad3ec1e10c11fb567c010f8cb17923428c1f\nBuild run: 48870306465\nArtifact: 16566498499\nArchive SHA256: 9c572fae7b7183bf1ff3b979b47213f7ccfc35b8bd3574e912d4ad4e616d44c0\nRelease source commit: %s\nEmbedded WEB: V1.1.31\n' "$(git rev-parse HEAD)" > package/BUILD-INFO.txt
+          gh release create V1.1.31 package/* --target "$(git rev-parse HEAD)" --title "V1.1.31 — Browser OTA & TFT" --notes-file RELEASE_V1.1.31.md --draft
+          mkdir -p /tmp/verify-release
+          gh release download V1.1.31 --pattern '*.bin' --dir /tmp/verify-release
+          cmp package/DISTILLER_Pro.ino.bin /tmp/verify-release/DISTILLER_Pro.ino.bin
+          cmp package/DISTILLER_Pro.factory.bin /tmp/verify-release/DISTILLER_Pro.factory.bin
+          gh release edit V1.1.31 --draft=false --latest
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = V1.1.31
+          gh workflow run web-installer.yml --repo "$GITHUB_REPOSITORY" --ref main
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DISTILLER-PRO-V1.1.31-final-verified
+          path: package/
+          if-no-files-found: error

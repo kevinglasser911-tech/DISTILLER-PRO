@@ -19,11 +19,11 @@
 
 </div>
 
-## V1.1.29 — Final Stability
+## V1.1.31 — Browser OTA & TFT
 
-[Скачать OTA](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.29/DISTILLER_Pro.ino.bin) · [Скачать полный USB BIN](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.29/DISTILLER_Pro.factory.bin) · [Home Assistant 0.2.2](https://github.com/kevinglasser911-tech/DISTILLER-PRO-HA/releases/tag/v0.2.2)
+[Скачать OTA](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.31/DISTILLER_Pro.ino.bin) · [Скачать полный USB BIN](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.31/DISTILLER_Pro.factory.bin) · [Home Assistant 0.2.2](https://github.com/kevinglasser911-tech/DISTILLER-PRO-HA/releases/tag/v0.2.2)
 
-Новая сборка без подписи Beta; функциональность V1.1.28 сохранена. [Изменения и ограничения](RELEASE_V1.1.29.md).
+Браузерное HTTPS-скачивание и локальный OTA, без TLS на ESP32; единый размер температур на TFT. Резервные USB-образы: V1.1.29 и V1.1.22. [Изменения и ограничения](RELEASE_V1.1.31.md).
 
 ## Возможности
 
@@ -39,7 +39,7 @@
 | 🔋 **Аккумулятор** | Напряжение, приблизительный процент заряда, калибровка и предупреждения при подключённом делителе |
 | 📶 **Wi-Fi** | Домашняя сеть 2,4 ГГц, резервная точка доступа и настройка через браузер |
 | 🔌 **USB-установка** | Готовая прошивка через Chrome или Edge без Arduino IDE |
-| 🔄 **OTA** | Обновление через Wi-Fi из GitHub Releases или BIN-файла |
+| 🔄 **OTA** | Браузерное обновление через GitHub Pages по HTTPS и локальную передачу BIN; ручная установка |
 | 💾 **Резервная копия** | Сохранение и восстановление настроек |
 | 🛠️ **Диагностика** | Контроль состояния устройства, датчиков, сети, памяти и хранилища |
 

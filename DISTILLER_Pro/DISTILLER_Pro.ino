@@ -12,6 +12,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
 #include "tft_compact113.h"
+#include "tft_font130.h"
 #include <U8g2_for_Adafruit_GFX.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
@@ -46,7 +47,7 @@
 static uint32_t chipId32(){return (uint32_t)ESP.getEfuseMac();}
 static unsigned heapFragmentation(){uint32_t h=ESP.getFreeHeap();return h?100U-(uint32_t)((uint64_t)ESP.getMaxAllocHeap()*100U/h):0;}
 
-#define DISTILLER_FIRMWARE_VERSION "V1.1.29-C3"
+#define DISTILLER_FIRMWARE_VERSION "V1.1.31-C3"
 #define DISTILLER_DEVICE_MODEL "ESP32-C3 Super Mini"
 
 // ESP32-C3 Super Mini: explicit GPIO mapping; avoid boot straps 2/8/9.
@@ -1541,16 +1542,25 @@ uint8_t channelUiState(uint8_t ch){
 }
 // A single geometry rule for every font and value, including negative temperatures.
 bool horizontalTftCards(){return screenCfg.layout==1 || (screenCfg.layout==2 && currentCount>1);}
-uint8_t tftNumberSize(const char *text,int width,int height,uint8_t preferred){
-  while(preferred>1 && ((int)strlen(text)*6*preferred>width || 8*preferred>height))--preferred;
-  return preferred;
+static TftNumberScale130 currentNumberScale130={1,1};
+static void formatTftTemperature130(uint8_t ch,char* value,size_t size){
+  const uint8_t state=channelUiState(ch);const bool valid=state>=1&&state<=3;
+  const bool stale=channelMonitored(ch)&&sensorLink112[ch].hasGood&&(!valid||sensorLink112[ch].stale);
+  if(valid||stale)snprintf(value,size,stale?"~%.1f":"%.1f",channelTemperature(ch));else snprintf(value,size,"--");
 }
-void drawTftNumber(const char *val,int x,int y,int w,int h,uint8_t preferred,uint16_t color,uint16_t bg){
-  uint8_t size=tftNumberSize(val,w,h,preferred);
-  int tw=(int)strlen(val)*6*size;
-  tft.setTextSize(size);tft.setTextColor(color,bg);
-  tft.setCursor(x+(w-tw)/2,y+(h-8*size)/2);tft.print(val);
-  tft.setTextSize(1); // Adafruit_GFX retains this state between calls.
+static bool refreshTftScale130(){
+  unsigned longest=2;
+  for(uint8_t i=0;i<currentCount;++i){char val[22];formatTftTemperature130(currentMap[i],val,sizeof(val));unsigned len=strlen(val);if(len>longest)longest=len;}
+  const auto next=tftLayoutScale130(tftHardwareActive113.model==1,screenCfg.layout,currentCount,displayFontChoice,longest);
+  const bool changed=next.x!=currentNumberScale130.x||next.y!=currentNumberScale130.y;
+  currentNumberScale130=next;return changed;
+}
+void drawTftNumber(const char *val,int x,int y,int w,int h,uint16_t color,uint16_t bg){
+  const auto scale=currentNumberScale130;
+  int tw=(int)strlen(val)*6*scale.x;
+  tft.setTextSize(scale.x,scale.y);tft.setTextColor(color,bg);
+  tft.setCursor(x+(w-tw)/2,y+(h-8*scale.y)/2);tft.print(val);
+  tft.setTextSize(1);
 }
 void drawChannelFrame(CardBox b,uint8_t ch){
   MenuRenderScope _menuPaint;
@@ -1577,18 +1587,17 @@ void drawChannelValue(CardBox b,uint8_t ch){
   const char *status=state==3?"АВАРИЯ":state==2?"ВНИМАНИЕ":state==1?"НОРМА":state==5?(channelMonitored(ch)?"ОЖИДАНИЕ":"РЕЗЕРВ"):state==4?"СБОЙ ЧТЕНИЯ":"НЕТ СВЯЗИ";
   const bool stale=channelMonitored(ch)&&sensorLink112[ch].hasGood&&(!valid||sensorLink112[ch].stale);
   if(stale&&valid&&state==1)status="СТАРЫЕ ДАННЫЕ";
-  char val[22];if(valid||stale)snprintf(val,sizeof(val),stale?"~%.1f":"%.1f",t);else strcpy(val,"--");
+  char val[22];formatTftTemperature130(ch,val,sizeof(val));
   if(screenCfg.layout==2){
     bg=uiBg();
-    const int delta=displayFontChoice==1?-1:displayFontChoice==2?1:0;
     if(horizontalTftCards()){
       tft.fillRect(b.x+5,b.y+21,128,b.h-23,bg);
       tft.fillRect(b.x+138,b.y+3,b.w-144,b.h-5,bg);
       uiLabel(b.x+8,b.y+b.h-5,122,status,valid?uiSeverity(state):uiMuted(),bg);
-      drawTftNumber(val,b.x+138,b.y+3,b.w-144,b.h-5,5+delta,valid?color:uiMuted(),bg);
+      drawTftNumber(val,b.x+138,b.y+3,b.w-144,b.h-5,valid?color:uiMuted(),bg);
     }else{
       tft.fillRect(b.x+5,b.y+24,b.w-10,b.h-26,bg);
-      drawTftNumber(val,b.x+7,b.y+25,b.w-14,b.h-55,8+delta,valid?color:uiMuted(),bg);
+      drawTftNumber(val,b.x+7,b.y+25,b.w-14,b.h-55,valid?color:uiMuted(),bg);
       uiLabel(b.x+8,b.y+b.h-9,b.w-16,status,valid?uiSeverity(state):uiMuted(),bg);
     }
     return;
@@ -1597,15 +1606,11 @@ void drawChannelValue(CardBox b,uint8_t ch){
     tft.fillRect(b.x+9,b.y+26,134,b.h-29,bg);
     tft.fillRect(b.x+146,b.y+8,b.w-155,b.h-15,bg);
     uiLabel(b.x+10,b.y+b.h-5,132,status,valid?uiSeverity(state):uiMuted(),bg);
-    uint8_t preferred=(screenCfg.layout==2?4:2)+(displayFontChoice==2?1:0)-(displayFontChoice==1?1:0);
-    drawTftNumber(val,b.x+146,b.y+8,b.w-155,b.h-15,preferred,valid?color:uiMuted(),bg);
+    drawTftNumber(val,b.x+146,b.y+8,b.w-155,b.h-15,valid?color:uiMuted(),bg);
     return;
   }
   tft.fillRect(b.x+3,b.y+34,b.w-6,b.h-41,bg);
-  uint8_t preferred=b.w>=270?6:b.w>=140?4:3;
-  if(screenCfg.layout==2)++preferred;
-  if(displayFontChoice==1)--preferred;else if(displayFontChoice==2)++preferred;
-  drawTftNumber(val,b.x+8,b.y+34,b.w-16,b.h-80,preferred,valid?color:uiMuted(),bg);
+  drawTftNumber(val,b.x+8,b.y+34,b.w-16,b.h-80,valid?color:uiMuted(),bg);
   uiLabel(b.x+9,b.y+b.h-32,b.w-18,status,state==5?uiMuted():uiSeverity(state),bg);
   int bw=b.w-20;
   tft.fillRoundRect(b.x+10,b.y+b.h-15,bw,4,2,uiBorder());
@@ -1648,13 +1653,12 @@ static void compactCard113(uint8_t index,uint8_t ch){
   uint8_t st=channelUiState(ch);bool valid=st>=1&&st<=3;bool stale=channelMonitored(ch)&&sensorLink112[ch].hasGood&&(!valid||sensorLink112[ch].stale);
   const char* status=st==3?"АВАРИЯ":st==2?"ВНИМАНИЕ":st==1?(stale?"СТАРЫЕ":"НОРМА"):st==4?"СБОЙ ЧТЕНИЯ":st==0?"НЕТ СВЯЗИ":channelMonitored(ch)?"ОЖИДАНИЕ":"РЕЗЕРВ";
   uint16_t color=stale&&!valid?uiColor(ORANGE):st==3?uiColor(RED):st==2?uiColor(ORANGE):valid?uiText():uiMuted();
-  char val[22];if(valid||stale)snprintf(val,sizeof(val),stale?"~%.1f":"%.1f",channelTemperature(ch));else strcpy(val,"--");
-  int x=74,w=80,ty=y,th=h-2;uint8_t preferred=2;
-  if(count==1){x=6;w=148;ty=y+17;th=h-37;preferred=4;compactLabel113(6,y+13,148,channelName(ch),uiText(),bg);compactLabel113(6,y+h-7,148,status,color,bg);}
+  char val[22];formatTftTemperature130(ch,val,sizeof(val));
+  int x=74,w=80,ty=y,th=h-2;
+  if(count==1){x=6;w=148;ty=y+17;th=h-37;compactLabel113(6,y+13,148,channelName(ch),uiText(),bg);compactLabel113(6,y+h-7,148,status,color,bg);}
   else{compactLabel113(6,y+11,66,channelName(ch),uiText(),bg);compactLabel113(6,y+h-5,66,status,color,bg);}
-  if(displayFontChoice==1&&preferred>1)--preferred;if(displayFontChoice==2)++preferred;
-  uint8_t size=tftNumberSize(val,w,th,preferred);int tw=strlen(val)*6*size;
-  tftSmall113.setTextSize(size);tftSmall113.setTextColor(color,bg);tftSmall113.setCursor(x+(w-tw)/2,ty+(th-8*size)/2);tftSmall113.print(val);tftSmall113.setTextSize(1);
+  const auto scale=currentNumberScale130;int tw=strlen(val)*6*scale.x;
+  tftSmall113.setTextSize(scale.x,scale.y);tftSmall113.setTextColor(color,bg);tftSmall113.setCursor(x+(w-tw)/2,ty+(th-8*scale.y)/2);tftSmall113.print(val);tftSmall113.setTextSize(1);
 }
 void drawMainStatus(){
   MenuRenderScope _menuPaint;
@@ -1682,7 +1686,7 @@ void drawMainStatic(){
   if(tftHardwareActive113.model==1){
     tftSmall113.fillScreen(uiBg());compactTop113(true);uint8_t channels[3];currentCount=getVisibleSensorChannels(channels);
     for(uint8_t i=0;i<3;i++){currentMap[i]=i<currentCount?channels[i]:255;shownState[i]=-1;}
-    for(uint8_t i=0;i<currentCount;i++)compactCard113(i,currentMap[i]);drawMainStatus();return;
+    refreshTftScale130();for(uint8_t i=0;i<currentCount;i++)compactCard113(i,currentMap[i]);drawMainStatus();return;
   }
   tft.fillRect(0,36,320,204,uiBg());
   shownWifiState=-1;drawTopStatusBar(true);
@@ -1704,13 +1708,14 @@ void updateMainDisplay(){
   uint8_t channels[3];uint8_t count=getVisibleSensorChannels(channels);bool change=count!=currentCount;
   for(uint8_t i=0;i<count&&!change;i++)if(currentMap[i]!=channels[i])change=true;
   if(change)drawMainStatic();
+  const bool fontChanged=refreshTftScale130();
   if(tftHardwareActive113.model==1)compactTop113(false);else drawTopStatusBar(false);
   for(uint8_t i=0;i<currentCount;i++){
     uint8_t ch=currentMap[i],st=channelUiState(ch);
     float val=channelTemperature(ch);
     float *shown=ch==0?&shownTemp1:ch==1?&shownTemp2:&shownTemp3;
     bool stale=channelMonitored(ch)&&sensorLink112[ch].hasGood&&(sensorLink112[ch].stale||!channelReadOk(ch));
-    if(shownState[i]!=st || shownStale112[i]!=stale || ((st>=1&&st<=3)&&fabs(val-*shown)>=0.1f)){
+    if(fontChanged || shownState[i]!=st || shownStale112[i]!=stale || ((st>=1&&st<=3)&&fabs(val-*shown)>=0.1f)){
       if(tftHardwareActive113.model==1)compactCard113(i,ch);else drawChannelValue(visibleCards[i],ch);shownState[i]=st;shownStale112[i]=stale;*shown=val;
     }
   }
@@ -1841,10 +1846,10 @@ void drawValueNumber(){
   MenuRenderScope _menuPaint;
   tft.fillRoundRect(12,77,296,86,9,uiPanel());tft.drawRoundRect(12,77,296,86,9,uiBorder());
   char num[24];snprintf(num,sizeof(num),"%+.1f",valueDraft);
-  int size=5,tw=(int)strlen(num)*6*size;
-  if(tw>265){size=4;tw=(int)strlen(num)*6*size;}
-  tft.setTextSize(size);tft.setTextColor(uiAccent(),uiPanel());
-  tft.setCursor(20+(259-tw)/2,98);tft.print(num);tft.setTextSize(1);
+  const auto scale=tftSharedScale130(strlen(num),259,64,5+(displayFontChoice==1?-1:displayFontChoice==2?1:0));
+  int tw=(int)strlen(num)*6*scale.x;
+  tft.setTextSize(scale.x,scale.y);tft.setTextColor(uiAccent(),uiPanel());
+  tft.setCursor(20+(259-tw)/2,85+(64-8*scale.y)/2);tft.print(num);tft.setTextSize(1);
   uiLabel(267,144,35,"°C",uiMuted(),uiPanel());
 }
 void drawValueEditor(const char *title,float value,float step,float minVal,float maxVal){
@@ -1971,7 +1976,7 @@ void displayValue(uint8_t i,char *value,size_t size){
   case 0:snprintf(value,size,"%s",screenCfg.theme==0?"ГРАФИТ":screenCfg.theme==1?"ЧЕРНЫЙ":screenCfg.theme==2?"КОНТРАСТ":screenCfg.theme==3?"ИЗУМРУД":screenCfg.theme==4?"ЯНТАРЬ":"ИНДУСТРИЯ");break;
   case 1:snprintf(value,size,"%s",screenCfg.accent==0?"МЯТА":screenCfg.accent==1?"СИНИЙ":"ЯНТАРЬ");break;
   case 2:snprintf(value,size,"%s",screenCfg.layout==0?"КАРТОЧКИ":screenCfg.layout==1?"СПИСОК":"КРУПНЫЙ");break;
-  case 3:snprintf(value,size,"%s",screenCfg.brightness==0?"100%%":screenCfg.brightness==1?"75%%":"55%%");break;
+  case 3:snprintf(value,size,"%s",screenCfg.brightness==0?"100%%":screenCfg.brightness==1?"78%%":"55%%");break;
   case 4:snprintf(value,size,"%s",screenCfg.autoDim?"ВКЛ":"ВЫКЛ");break;
   case 5:if(!screenCfg.sleepCode)snprintf(value,size,"ВЫКЛ");else snprintf(value,size,"%u С",(unsigned)displayIdleTimes[screenCfg.sleepCode]);break;
   case 6:if(!screenCfg.returnCode)snprintf(value,size,"ВЫКЛ");else snprintf(value,size,"%u С",(unsigned)displayReturnTimes[screenCfg.returnCode]);break;
@@ -2010,7 +2015,7 @@ const char *displayChoiceLabel(uint8_t option,uint8_t value,char *buffer,size_t 
   case 0:{const char *v[]={"ГРАФИТ","ЧЕРНЫЙ","КОНТРАСТ","ИЗУМРУД","ЯНТАРЬ","ИНДУСТРИЯ"};return v[value];}
   case 1:{const char *v[]={"МЯТА","СИНИЙ","ЯНТАРЬ"};return v[value];}
   case 2:{const char *v[]={"КАРТОЧКИ","СПИСОК","КРУПНЫЙ"};return v[value];}
-  case 3:{const char *v[]={"100%","75%","55%"};return v[value];}
+  case 3:{const char *v[]={"100%","78%","55%"};return v[value];}
   case 5:if(value==0)return "ВЫКЛ";snprintf(buffer,size,"%u СЕК",(unsigned)displayIdleTimes[value]);return buffer;
   case 6:if(value==0)return "ВЫКЛ";snprintf(buffer,size,"%u СЕК",(unsigned)displayReturnTimes[value]);return buffer;
   case 7:{const char *v[]={"СТАНДАРТ","КОМПАКТ","КРУПНЫЙ"};return v[value];}
@@ -2050,7 +2055,7 @@ void drawDisplayRow(uint8_t i,bool selected){
   tft.fillRoundRect(10,y,300,26,6,bg);tft.drawRoundRect(10,y,300,26,6,selected?uiAccent():uiBorder());
   if(selected)tft.fillRoundRect(11,y+5,3,16,1,uiAccent());
   const char *label=i<4?displayGroups[i]:"НАЗАД";
-  uiLabel(22,y+18,176,label,selected?uiAccent():uiText(),bg);
+  uiLabel(22,y+18,163,label,selected?uiAccent():uiText(),bg);
   if(i<4)uiLabel(189,y+18,111,displayGroupHints[i],uiMuted(),bg);
 }
 void drawDisplayPage(){
@@ -2091,7 +2096,7 @@ void drawDisplayChoiceRow(uint8_t i,bool selected){
   tft.drawCircle(24,y+h/2,6,selected?uiAccent():uiMuted());
   if(i==currentDisplayOption(displayChoiceOption))tft.fillCircle(24,y+h/2,3,uiAccent());
   char buffer[28];const char *label=displayChoiceLabel(displayChoiceOption,i,buffer,sizeof(buffer));
-  uiLabel(42,y+h/2+5,251,label,selected?uiText():uiMuted(),bg);
+  uiLabel(42,y+h/2+5,displayChoiceOption==2?217:251,label,selected?uiText():uiMuted(),bg);
   // Варианты внешнего вида дополнены миниатюрным обозначением карточек.
   if(displayChoiceOption==2 && i<3){
     int bx=266,by=y+5;
@@ -3568,9 +3573,9 @@ static void uiBegin282(){
   slot->bodyLen=!slot->cached?sizeof(DISTILLER_PRO_WEB_PAGE_GZIP):0;
   int n;
   if(slot->cached){
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.29\r\n\r\n",DISTILLER_WEB_ETAG);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.31\r\n\r\n",DISTILLER_WEB_ETAG);
   }else{
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.29\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.31\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
   }
   if(n<=0||size_t(n)>=sizeof(slot->header)){slot->client=WiFiClient();return;}
   slot->headerLen=size_t(n);slot->cursor.begin(millis());slot->active=true;
@@ -3727,7 +3732,7 @@ void startAccessPoint() {
     // при доступном STA интерфейс также должен принимать подключения.
     WiFi.setSleep(false);
     // Только заголовки для сжатия и совместимости веб-запросов, без HTTP Basic.
-    const char* headers[] = {"Accept-Encoding", "If-None-Match", "X-Requested-With", "X-Thermo-Key", "X-OTA-Request", "X-OTA-Size",  "X-OTA-Older","Origin","Sec-Fetch-Site"};
+    const char* headers[] = {"Accept-Encoding", "If-None-Match", "X-Requested-With", "X-Thermo-Key", "X-OTA-Request", "X-OTA-Size", "X-OTA-SHA256", "X-OTA-Version", "X-OTA-Older","Origin","Sec-Fetch-Site"};
     webServer.collectHeaders(headers,sizeof(headers)/sizeof(headers[0]));
     webServer.on("/", HTTP_GET, []() {
       snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/");
@@ -4066,7 +4071,7 @@ void setup() {
   const esp_reset_reason_t reset=esp_reset_reason();
   const bool crash=reset==ESP_RST_PANIC||reset==ESP_RST_INT_WDT||reset==ESP_RST_TASK_WDT||reset==ESP_RST_WDT;
   const uint32_t previousStage=(bootTraceMagic==BOOT_TRACE_MAGIC)?bootTraceStage:0;previousStage117=previousStage;resetCode117=(uint8_t)reset;recordBoot117(resetCode117,previousStage);
-  Serial.printf("DISTILLER PRO V1.1.29 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
+  Serial.printf("DISTILLER PRO V1.1.31 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
   bootStage(1,"AP only");
   const bool radioOnly=reset==ESP_RST_SW && radioTestRequest==RADIO_TEST_MAGIC;
   radioTestRequest=0;
