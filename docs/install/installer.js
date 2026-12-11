@@ -6,7 +6,7 @@ function update(){
   selected=entries.find(x=>x.tag===$('versions').value);
   $('ack').disabled=!selected||!supported;
   $('factory').hidden=!selected;
-  if(selected){$('metadata').textContent=`Полный образ: ${(selected.size/1048576).toFixed(2)} МБ · SHA-256: ${selected.sha256}`; $('factory').href=selected.bin;$('installer').setAttribute('manifest',selected.manifest);}
+  if(selected){$('metadata').textContent=`Полный образ: ${(selected.size/1048576).toFixed(2)} МБ · SHA-256: ${selected.sha256}`; $('factory').href=selected.bin;$('factory').download=`DISTILLER-PRO-V${selected.version}-factory.bin`;$('installer').setAttribute('manifest',selected.manifest);}
   else {$('metadata').textContent='';$('factory').removeAttribute('href');}
   const ready=!!selected&&supported&&lib&&$('ack').checked;
   $('installer').hidden=!ready;$('waiting').hidden=ready;
@@ -21,7 +21,7 @@ $('browser').textContent=supported?'Поддержка Web Serial обнаруж
     $('versions').replaceChildren();
     for(const [i,x] of entries.entries()){const o=document.createElement('option');o.value=x.tag;o.textContent=`V${x.version}${i===0?' — последний доступный USB-образ':''}`;$('versions').append(o);}
     if(!entries.length){const o=document.createElement('option');o.textContent='USB-образ ещё не опубликован';$('versions').append(o);$('status').textContent='Прошивка станет доступна после успешной сборки и публикации полного USB-образа.';}
-    else {$('versions').disabled=true;$('status').textContent='Доступен последний опубликованный полный USB-образ. Версия OTA может быть новее.';}
+    else {$('versions').disabled=true;$('status').textContent='Доступен последний проверенный полный USB-образ. Для обновления работающего устройства используйте OTA.';}
     update();
   }catch(e){$('versions').replaceChildren(new Option('Каталог недоступен'));$('status').textContent='Не удалось загрузить каталог. Повторите позже или откройте релизы.';update();return;}
   if(!supported||!entries.length)return;

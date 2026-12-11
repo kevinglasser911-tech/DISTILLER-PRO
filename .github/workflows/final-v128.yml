@@ -1,0 +1,80 @@
+name: Final V1.1.28 — promote tested BIN and synchronize site
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/final-v128.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: final-v128-release
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify tested source and immutable candidate artifact
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code 6aaeab8c8978373f330c2c271e603c613f0679c8 -- DISTILLER_Pro/DISTILLER_Pro.ino DISTILLER_Pro/web_source.html DISTILLER_Pro/online_ota.h DISTILLER_Pro/ota_update.h DISTILLER_Pro/telegram_notify.h DISTILLER_Pro/ha_mqtt.h
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48860301318" --jq '.conclusion+" "+.head_sha' | grep -Fx 'success 6aaeab8c8978373f330c2c271e603c613f0679c8'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16560954188/zip" > /tmp/candidate.zip
+          echo '46c29e170e455562ae486257c247d194180df2e0a8bf5aa7a5c523e858e92395  /tmp/candidate.zip' | sha256sum -c -
+          mkdir -p /tmp/original package
+          unzip -q /tmp/candidate.zip -d /tmp/original
+          (cd /tmp/original && sha256sum -c SHA256SUMS.txt)
+          cp /tmp/original/DISTILLER-PRO-V1.1.28-beta-C3.bin package/DISTILLER_Pro.ino.bin
+          gh release download V1.1.22 --pattern DISTILLER_Pro.factory.bin --dir /tmp/original
+          python3 .github/scripts/factory_v128.py /tmp/original/DISTILLER_Pro.factory.bin package/DISTILLER_Pro.ino.bin package/DISTILLER_Pro.factory.bin
+          python3 .github/scripts/web_factory.py verify package/DISTILLER_Pro.factory.bin --tag V1.1.28 --app package/DISTILLER_Pro.ino.bin
+          cmp /tmp/original/DISTILLER-PRO-V1.1.28-beta-C3.bin package/DISTILLER_Pro.ino.bin
+          (cd package && sha256sum DISTILLER_Pro.ino.bin DISTILLER_Pro.factory.bin > SHA256SUMS.txt)
+          cat package/SHA256SUMS.txt
+      - name: Generate synchronized web, demo and release metadata
+        run: |
+          python3 DISTILLER_Pro/tools/build_web.py
+          python3 DISTILLER_Pro/tools/check_web_versions.py
+          python3 .github/scripts/build-demo.py
+          python3 DISTILLER_Pro/tools/make_release_manifest.py package/DISTILLER_Pro.ino.bin --tag V1.1.28 --channel stable --notes "Final Stability: локальный Home Assistant, Telegram, Wi-Fi, OTA." --output version.json
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+      - name: Verify demo and USB installer on mobile and desktop
+        run: python3 .github/scripts/test-public-site.py
+      - name: Record exact sources and publish release
+        run: |
+          set -euo pipefail
+          if gh release view V1.1.28 >/dev/null 2>&1; then
+            echo "V1.1.28 already exists; refusing to overwrite a release."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add DISTILLER_Pro/distiller_pro_web_page.h docs/demo/index.html version.json
+          git commit -m "Synchronize generated V1.1.28 web, demo and release manifest"
+          git push origin HEAD:main
+          git archive --format=zip -o package/DISTILLER_PRO_V1_1_28_SOURCE.zip HEAD
+          printf 'Promoted candidate: 6aaeab8c8978373f330c2c271e603c613f0679c8\nBuild run: 48860301318\nArtifact: 16560954188\nArchive SHA256: 46c29e170e455562ae486257c247d194180df2e0a8bf5aa7a5c523e858e92395\nRelease source commit: %s\nEmbedded WEB label unchanged: V1.1.28-beta.1\n' "$(git rev-parse HEAD)" > package/BUILD-INFO.txt
+          gh release create V1.1.28 package/* --target "$(git rev-parse HEAD)" --title "V1.1.28 — Final Stability" --notes-file RELEASE_V1.1.28.md --draft
+          mkdir -p /tmp/verify-release
+          gh release download V1.1.28 --pattern '*.bin' --dir /tmp/verify-release
+          cmp package/DISTILLER_Pro.ino.bin /tmp/verify-release/DISTILLER_Pro.ino.bin
+          cmp package/DISTILLER_Pro.factory.bin /tmp/verify-release/DISTILLER_Pro.factory.bin
+          gh release edit V1.1.28 --draft=false --latest
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = V1.1.28
+          gh workflow run web-installer.yml --repo "$GITHUB_REPOSITORY" --ref main
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DISTILLER-PRO-V1.1.28-final-verified
+          path: package/
+          if-no-files-found: error
