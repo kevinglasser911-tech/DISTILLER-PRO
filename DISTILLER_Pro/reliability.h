@@ -49,7 +49,7 @@ static bool historySave(){
  uint32_t crc=crc255(~0U,&h,sizeof(h));h.crc=~crc255(crc,historyData,sizeof(historyData));
  uint8_t target=historySlot==0?1:0;File f=LittleFS.open(histPaths[target],"w");bool ok=f&&f.write((uint8_t*)&h,sizeof(h))==sizeof(h)&&f.write((uint8_t*)historyData,sizeof(historyData))==sizeof(historyData);if(f){f.flush();f.close();}HistoryCheckpoint check={};ok=ok&&historyInspect(target,check);historyWriteMs=millis()-began;historyWriteFailed=!ok;if(ok){historySlot=target;historySeq=h.seq;historySavedAt=millis();}return ok;
 }
-static void historyTick(){if(!historyMounted||!historyCount||onlineOtaBusy||otaStarted||otaRebootAt||wifiTrial||webWifiScanStarted||ESP.getFreeHeap()<28000)return;if(millis()-historyLastAttempt<900000UL)return;historyLastAttempt=millis();historySave();}
+static void historyTick(){if(!historyMounted||!historyCount||onlineOtaBusy||otaStarted||otaRebootAt||wifiTrial||webWifiScanStarted||ESP.getFreeHeap()<28000)return;if(millis()-historyLastAttempt<(historyWriteFailed?300000UL:900000UL))return;historyLastAttempt=millis();const bool wasFailed=historyWriteFailed;if(!historySave()){if(!wasFailed)addWebEvent("Не удалось записать историю во Flash",1);}else if(wasFailed)addWebEvent("Запись истории во Flash восстановлена",0);}
 static bool maintenanceAllowed(){return !onlineOtaBusy&&cfg.processMode==0&&!tgBusy&&!wifiTrial&&!webWifiScanStarted&&!otaStarted&&!otaRebootAt;}
 // Settings backup uses the EEPROM image with validated active channel/TG values and separate NVS settings.
 // Same schema; cross-device restore requires explicit consent. CRC is not authentication.
