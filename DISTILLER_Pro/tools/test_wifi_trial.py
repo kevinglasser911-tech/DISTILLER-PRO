@@ -28,3 +28,44 @@ start();link(IPAddress(192,168,1,50));tick(21450);tick(22450);assert(WiFi.attemp
 with tempfile.TemporaryDirectory() as d:
  p=Path(d)/'wifi.cpp';p.write_text(code);exe=Path(d)/'wifi';subprocess.run(['g++','-std=c++11',str(p),'-o',str(exe)],check=True);subprocess.run([str(exe)],check=True)
 print('PASS: actual setup branch, second attempt success, three failures, no previous network, stable DHCP, AP IP rejection, storage failure, late DHCP')
+
+
+# Compile the production scan-expiry routine against a controlled SDK.
+scan = s[s.index('static void expireWifiScan133(uint32_t now) {'):s.index('void maintainHomeWifi() {')]
+scan_code = r'''#include <cassert>
+#include <cstdint>
+bool webWifiScanStarted=false;
+uint32_t webWifiScanStartMs=0;
+struct FakeScan {
+  int result=-1,deleted=0;
+  int scanComplete(){return result;}
+  void scanDelete(){++deleted;result=-2;}
+} WiFi;
+int stops=0;
+int esp_wifi_scan_stop(){++stops;return 0;}
+'''+scan+r'''
+int main(){
+  expireWifiScan133(100000);assert(stops==0&&WiFi.deleted==0);
+  webWifiScanStarted=true;webWifiScanStartMs=100000;
+  expireWifiScan133(129999);assert(stops==0&&webWifiScanStarted);
+  expireWifiScan133(130000);assert(stops==1&&webWifiScanStarted&&WiFi.deleted==0);
+  expireWifiScan133(134999);assert(stops==1&&webWifiScanStarted);
+  expireWifiScan133(135000);assert(stops==2&&webWifiScanStarted);
+  WiFi.result=3;expireWifiScan133(135001);assert(!webWifiScanStarted&&WiFi.deleted==1);
+  webWifiScanStarted=true;webWifiScanStartMs=200000;WiFi.result=2;
+  expireWifiScan133(230000);assert(stops==2&&!webWifiScanStarted&&WiFi.deleted==2);
+  webWifiScanStarted=true;webWifiScanStartMs=0xfffffff0u;WiFi.result=-2;
+  expireWifiScan133(29983);assert(webWifiScanStarted);
+  expireWifiScan133(29984);assert(!webWifiScanStarted&&WiFi.deleted==3);
+}
+'''
+with tempfile.TemporaryDirectory() as d:
+ p=Path(d)/'scan.cpp';p.write_text(scan_code);exe=Path(d)/'scan'
+ subprocess.run(['g++','-std=c++11',str(p),'-o',str(exe)],check=True)
+ subprocess.run([str(exe)],check=True)
+route=s[s.index('webServer.on("/api/wifi/scan"'):s.index('webServer.on("/api/wifi/connect"')]
+assert 'onlineOtaBusy||onlineOtaWriting||otaStarted||otaSeen||otaRebootAt||wifiTrial||apPendingAction' in route
+assert 'webWifiScanStarted=(n==-1||n>=0)' in route
+assert 'if(!WiFi.mode(' in route
+assert 'expireWifiScan133(now);' in s
+print('PASS: Wi-Fi scan expiry, bounded stop requests, completion, clock wrap, maintenance guards')
