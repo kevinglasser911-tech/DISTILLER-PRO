@@ -45,6 +45,8 @@
 #error Select ESP32-C3 board
 #endif
 static uint32_t chipId32(){return (uint32_t)ESP.getEfuseMac();}
+// Absolute uptime uses the 64-bit monotonic clock; millis() wraps after ~49.7 days.
+static uint32_t uptimeSeconds133(){return (uint32_t)(esp_timer_get_time()/1000000LL);}
 static unsigned heapFragmentation(){uint32_t h=ESP.getFreeHeap();return h?100U-(uint32_t)((uint64_t)ESP.getMaxAllocHeap()*100U/h):0;}
 
 
@@ -2430,7 +2432,7 @@ String buildRunCompareJson() {
   if(runArchiveActive) {
     if(emitted)j+=',';
     j+=F("{\"startUptime\":");j+=String(runArchiveStarted);
-    j+=F(",\"duration\":");j+=String(millis()/1000UL-runArchiveStarted);
+    j+=F(",\"duration\":");j+=String(uptimeSeconds133()-runArchiveStarted);
     j+=F(",\"peak1\":");if(isfinite(runArchivePeak1))j+=String(runArchivePeak1,1);else j+=F("null");
     j+=F(",\"peak2\":");if(isfinite(runArchivePeak2))j+=String(runArchivePeak2,1);else j+=F("null");
     j+=F(",\"peak3\":");if(isfinite(runArchivePeak3))j+=String(runArchivePeak3,1);else j+=F("null");
@@ -2466,13 +2468,13 @@ void updateWifiHealth() {
     wifiWasConnected = wifiCandidateConnected;
     if (wifiWasConnected) {
       wifiReconnectCount++;
-      wifiLastConnectedAt = now / 1000UL;
+      wifiLastConnectedAt = uptimeSeconds133();
       wifiRetryExponent = 0;
       wifiNextRetryAt = 0;
       addWebEvent("Домашний Wi-Fi подключён", 0);
     } else {
       wifiDisconnectCount++;
-      wifiLastDisconnectedAt = now / 1000UL;
+      wifiLastDisconnectedAt = uptimeSeconds133();
       addWebEvent("Потеряно соединение с домашним Wi-Fi", 1);
     }
   }
@@ -2588,7 +2590,7 @@ static void tgPanelText114(uint8_t command,char* out,size_t cap){
  if(status||command==TG_CMD_WIFI){text+=status?"\nWi-Fi: ":"DISTILLER PRO · Wi-Fi\n";if(homeWifiConnectedNow()){int rssi=WiFi.RSSI();if(!status){text+=WiFi.SSID();text+="\nIP: ";text+=WiFi.localIP().toString();text+="\nСигнал: ";}text+=String(wifiPercent122(rssi));text+="%";if(!status){text+=" · ";text+=String(rssi);text+=" dBm";}}else text+="Нет подключения";}
  if(status){text+="\nСистема: ";text+=sensorIssue||!batterySensorOk||batteryLow()||batteryCritical()||!homeWifiConnectedNow()?"Требует внимания":"В норме";}
  if(command==TG_CMD_EVENTS){text="DISTILLER PRO · Последние события";if(!eventCount)text+="\nЖурнал пуст";for(uint8_t n=0;n<eventCount&&n<3;n++){const EventItem& e=eventData[(eventHead+EVENT_CAPACITY-1-n)%EVENT_CAPACITY];text+="\n\n";text+=e.level==2?"Авария · ":e.level==1?"Внимание · ":"Событие · ";if(e.epoch>=1700000000UL){time_t ts=(time_t)e.epoch;char stamp[48];if(tgLocalStamp128(ts,"%d.%m %H:%M",stamp,sizeof(stamp))){text+=stamp;text+='\n';}}else {text+=e.boot==eventBoot?"После запуска\n":"До перезапуска\n";}text+=e.text;}}
- if(command==TG_CMD_INFO){text="DISTILLER PRO · Об устройстве\nПрошивка: ";text+=DISTILLER_FIRMWARE_VERSION;text+="\nПлата: ";text+=DISTILLER_DEVICE_MODEL;unsigned long sec=millis()/1000UL;char t[64];snprintf(t,sizeof(t),"\nВремя работы: %lu д %02lu:%02lu:%02lu",sec/86400,(sec/3600)%24,(sec/60)%60,sec%60);text+=t;}
+ if(command==TG_CMD_INFO){text="DISTILLER PRO · Об устройстве\nПрошивка: ";text+=DISTILLER_FIRMWARE_VERSION;text+="\nПлата: ";text+=DISTILLER_DEVICE_MODEL;unsigned long sec=uptimeSeconds133();char t[64];snprintf(t,sizeof(t),"\nВремя работы: %lu д %02lu:%02lu:%02lu",sec/86400,(sec/3600)%24,(sec/60)%60,sec%60);text+=t;}
  if(status||command==TG_CMD_TEMP||command==TG_CMD_BATTERY||command==TG_CMD_WIFI||command==TG_CMD_INFO||command==TG_CMD_EVENTS){time_t now=time(nullptr);char stamp[48];if(tgLocalStamp128(now,"%H:%M:%S",stamp,sizeof(stamp))){text+="\n\nОбновлено: ";text+=stamp;}}
  if(!text.length())text="DISTILLER PRO · Меню";
  text.toCharArray(out,cap);
@@ -2705,7 +2707,7 @@ static void appendBatteryJson119(String &json,bool history) {
   json += F(",\"lowVoltage\":"); json += String(batteryCfg.lowVoltage,2);
   json += F(",\"chargingDetection\":"); json += batteryCfg.chargingDetection?F("true"):F("false");
   json += F(",\"critical\":");json+=batteryCritical()?F("true"):F("false");
-  if(history){json+=F(",\"minMv\":");json+=String(batMin271);json+=F(",\"maxMv\":");json+=String(batMax271);json+=F(",\"uptime\":");json+=String(millis()/1000UL);json+=F(",\"calibrationAge\":");if(batCalibrationAt271)json+=String((millis()-batCalibrationAt271)/1000UL);else json+=F("null");BatteryCalDate date={};EEPROM.get(BATTERY_CAL_DATE_ADDR,date);json+=F(",\"calibrationEpoch\":");if(date.magic==BATTERY_CAL_DATE_MAGIC&&date.epoch>1700000000UL&&date.epoch<4102444800UL)json+=String(date.epoch);else json+=F("null");}
+  if(history){json+=F(",\"minMv\":");json+=String(batMin271);json+=F(",\"maxMv\":");json+=String(batMax271);json+=F(",\"uptime\":");json+=String(uptimeSeconds133());json+=F(",\"calibrationAge\":");if(batCalibrationAt271)json+=String((millis()-batCalibrationAt271)/1000UL);else json+=F("null");BatteryCalDate date={};EEPROM.get(BATTERY_CAL_DATE_ADDR,date);json+=F(",\"calibrationEpoch\":");if(date.magic==BATTERY_CAL_DATE_MAGIC&&date.epoch>1700000000UL&&date.epoch<4102444800UL)json+=String(date.epoch);else json+=F("null");}
   json += F(",\"state\":\""); json += state; json += F("\"}");
 }
 String buildBatteryJson(bool history) {
@@ -2732,7 +2734,7 @@ String buildStatusJson() {
   json.reserve(2500);
   json += F("{\"displaySensorCount\":"); json += String(displaySensorCount);
   json += F(",\"displayPrimaryChannel\":"); json += String(displayPrimaryChannel);
-  json += F(",\"uptime\":"); json += String(millis()/1000UL);
+  json += F(",\"uptime\":"); json += String(uptimeSeconds133());
   json += F(",\"configEpoch\":"); json += String(configEpoch);
   json += F(",\"smartReady\":"); json += smartReady?F("true"):F("false");
   json += F(",\"smartRate\":["); for(uint8_t i=0;i<3;i++){if(i)json+=',';if(isfinite(smartRate[i]))json+=String(smartRate[i],2);else json+=F("null");} json+=']';
@@ -2825,7 +2827,7 @@ void addWebEvent(const char *text, uint8_t level) {
   if (text) { strncpy(previousText, text, sizeof(previousText)-1); previousText[sizeof(previousText)-1]='\0'; }
   previousLevel = level; previousAt = now;
   EventItem &e = eventData[eventHead];
-  e.seconds = millis() / 1000UL; time_t nowEpoch=time(nullptr); e.epoch=nowEpoch>1700000000?(uint32_t)nowEpoch:0; e.boot=eventBoot; ++eventRevision;
+  e.seconds = uptimeSeconds133(); time_t nowEpoch=time(nullptr); e.epoch=nowEpoch>1700000000?(uint32_t)nowEpoch:0; e.boot=eventBoot; ++eventRevision;
   strncpy(e.text, text, sizeof(e.text)-1);
   e.text[sizeof(e.text)-1] = '\0';
   // Avoid ending a truncated UTF-8 message in a partial code point.
@@ -2879,17 +2881,18 @@ void sampleWebTelemetry() {
   }
 
   // Архивируем смену этапов. Все времена — секунды с момента запуска ESP32-C3.
+  const uint32_t archiveNow=uptimeSeconds133();
   if (lastEventMode == 255) {
     if (cfg.processMode != 0) {
       processArchiveActive = true;
-      processArchiveStarted = now / 1000UL;
+      processArchiveStarted = archiveNow;
       processArchivePeak1 = processArchivePeak2 = processArchivePeak3 = NAN;
     }
   } else if (lastEventMode != cfg.processMode) {
     if (processArchiveActive) {
       ProcessRecord &r = processArchive[processArchiveHead];
       r.startedAt = processArchiveStarted;
-      r.duration = (now / 1000UL) - processArchiveStarted;
+      r.duration = archiveNow - processArchiveStarted;
       r.mode = lastEventMode;
       r.peak1 = processArchivePeak1; r.peak2 = processArchivePeak2; r.peak3 = processArchivePeak3;
       processArchiveHead = (processArchiveHead + 1) % PROCESS_ARCHIVE_CAPACITY;
@@ -2898,7 +2901,7 @@ void sampleWebTelemetry() {
     }
     if (cfg.processMode != 0) {
       processArchiveActive = true;
-      processArchiveStarted = now / 1000UL;
+      processArchiveStarted = archiveNow;
       processArchivePeak1 = processArchivePeak2 = processArchivePeak3 = NAN;
     }
   }
@@ -2909,7 +2912,7 @@ void sampleWebTelemetry() {
   }
   // Полный запуск объединяет нагрев/отбор/охлаждение до возврата в ожидание.
   if(!runArchiveActive && cfg.processMode!=0) {
-    runArchiveActive=true; runArchiveStarted=now/1000UL;
+    runArchiveActive=true; runArchiveStarted=archiveNow;
     runArchivePeak1=runArchivePeak2=runArchivePeak3=NAN;
   }
   if(runArchiveActive) {
@@ -2918,7 +2921,7 @@ void sampleWebTelemetry() {
     if(sensor3Found && channelReadOk(2) && validTemperature(temp3) && (!isfinite(runArchivePeak3)||temp3>runArchivePeak3))runArchivePeak3=temp3;
     if(cfg.processMode==0) {
       RunRecord &rr=runArchive[runArchiveHead];
-      rr.startedAt=runArchiveStarted; rr.duration=(now/1000UL)-runArchiveStarted;
+      rr.startedAt=runArchiveStarted; rr.duration=archiveNow-runArchiveStarted;
       rr.peak1=runArchivePeak1; rr.peak2=runArchivePeak2; rr.peak3=runArchivePeak3;
       runArchiveHead=(runArchiveHead+1)%RUN_ARCHIVE_CAPACITY;
       if(runArchiveCount<RUN_ARCHIVE_CAPACITY)runArchiveCount++;
@@ -2985,7 +2988,7 @@ void handleEventsRequest() {
   webServer.send(200, "application/json; charset=utf-8", "");
   char prefix[64];
   size_t prefixLen=(size_t)snprintf(prefix,sizeof(prefix),"{\"uptime\":%lu,\"events\":[",
-                                    (unsigned long)(millis()/1000UL));
+                                    (unsigned long)(uptimeSeconds133()));
   webServer.sendContent(prefix,prefixLen);
   char chunk[1024]; size_t used=0;
   for (uint8_t n=0; n<eventCount; ++n) {
@@ -3024,7 +3027,7 @@ String buildProcessArchiveJson() {
   if (processArchiveActive) {
     if (processArchiveCount) j += ',';
     j += F("{\"startUptime\":"); j += String(processArchiveStarted);
-    j += F(",\"duration\":"); j += String(millis()/1000UL - processArchiveStarted);
+    j += F(",\"duration\":"); j += String(uptimeSeconds133() - processArchiveStarted);
     j += F(",\"mode\":"); j += String(cfg.processMode);
     j += F(",\"peak1\":"); if (isfinite(processArchivePeak1)) j += String(processArchivePeak1,1); else j += F("null");
     j += F(",\"peak2\":"); if (isfinite(processArchivePeak2)) j += String(processArchivePeak2,1); else j += F("null");
@@ -3065,7 +3068,7 @@ String buildDiagnosticsJson() {
   String j; j.reserve(4700);
   j += F("{\"firmwareVersion\":\""); j += F(DISTILLER_FIRMWARE_VERSION);
   j += F("\",\"buildDate\":\""); j += F(__DATE__); j += F(" "); j += F(__TIME__);
-  j += F("\",\"deviceModel\":\""); j += F(DISTILLER_DEVICE_MODEL); j += F("\",\"uptime\":"); j += String(millis()/1000UL);
+  j += F("\",\"deviceModel\":\""); j += F(DISTILLER_DEVICE_MODEL); j += F("\",\"uptime\":"); j += String(uptimeSeconds133());
   j += F(",\"battery\":");appendBatteryJson119(j,false);
   j += F(",\"haStatus\":");j+=String(haCurrentStatus());
   j += F(",\"telegramMode\":");j+=String(tg.mode);
