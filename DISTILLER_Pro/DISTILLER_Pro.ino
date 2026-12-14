@@ -3925,9 +3925,13 @@ void startAccessPoint() {
     webServer.on("/api/wifi", HTTP_GET, []() { snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/wifi"); webServer.sendHeader("Cache-Control", "no-store"); webServer.send(200, "application/json; charset=utf-8", buildWifiJson()); });
     webServer.on("/api/wifi/scan", HTTP_GET, []() { snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/wifi/scan");
       webServer.sendHeader("Cache-Control", "no-store");
-      if(onlineOtaWriting||wifiTrial){webServer.send(409,"application/json","{\"error\":\"Идёт подключение или запись прошивки\"}");return;}
+      if(onlineOtaBusy||onlineOtaWriting||otaStarted||otaSeen||otaRebootAt||wifiTrial||apPendingAction){webServer.send(409,"application/json","{\"error\":\"Идёт подключение или обслуживание контроллера\"}");return;}
       int n=WiFi.scanComplete();
-      if(webServer.arg("start")=="1" && n!=-1){WiFi.mode(wifiAPEnabled ? WIFI_AP_STA : WIFI_STA);WiFi.scanDelete();n=WiFi.scanNetworks(true,true);webWifiScanStarted=true;webWifiScanStartMs=millis();}
+      if(webServer.arg("start")=="1" && n!=-1){
+        if(!WiFi.mode(wifiAPEnabled ? WIFI_AP_STA : WIFI_STA)){webServer.send(503,"application/json","{\"error\":\"Не удалось включить Wi-Fi для поиска\"}");return;}
+        WiFi.scanDelete();n=WiFi.scanNetworks(true,true);
+        webWifiScanStarted=(n==-1||n>=0);webWifiScanStartMs=millis();
+      }
       if(n==-1){webServer.send(200,"application/json","{\"scanning\":true}");return;}
       if(n<0){webWifiScanStarted=false;webServer.send(503,"application/json","{\"error\":\"Поиск не запущен или завершился ошибкой\"}");return;}
       String j="{\"scanning\":false,\"networks\":[";j.reserve(2400);
@@ -3995,6 +3999,19 @@ bool ensureBackupAP() {
   if(wifiAPEnabled) addWebEvent("Резервная точка доступа включена",0);
   return wifiAPEnabled;
 }
+static void expireWifiScan133(uint32_t now) {
+  if(!webWifiScanStarted || (uint32_t)(now-webWifiScanStartMs)<30000UL)return;
+  if(WiFi.scanComplete()==-1){
+    // Stop the underlying scan; keep the busy flag until the core observes completion.
+    // Rate-limit attempts without resetting the original 30 s expiry.
+    static uint32_t lastStop=0;static bool stopAttempted=false;
+    if(!stopAttempted || (uint32_t)(now-lastStop)>=5000UL){
+      stopAttempted=true;lastStop=now;esp_wifi_scan_stop();
+    }
+    if(WiFi.scanComplete()==-1)return;
+  }
+  WiFi.scanDelete();webWifiScanStarted=false;
+}
 void maintainHomeWifi() {
   const uint32_t now=millis();
   const bool connected=homeWifiConnectedNow();
@@ -4004,8 +4021,9 @@ void maintainHomeWifi() {
     if(action==1) applyApSettings(true);
     if(action==2 && connected && !wifiTrial && !webWifiScanStarted && WiFi.softAPgetStationNum()==0){apManual=false;apManualOff=true;stopAccessPoint();}
   }
-  // Освобождаем результаты сканирования, если браузер ушёл.
-  if(webWifiScanStarted && now-webWifiScanStartMs>30000UL && WiFi.scanComplete()!=-1) {WiFi.scanDelete();webWifiScanStarted=false;}
+  // Освобождаем результаты, даже если браузер ушёл. Если SDK ещё считает
+  // поиск активным, запрашиваем остановку, но не разрешаем параллельный STA/OTA.
+  expireWifiScan133(now);
   if(wifiTrial) {
     apEmptyAt=0;
     if(!trialStarted) {
