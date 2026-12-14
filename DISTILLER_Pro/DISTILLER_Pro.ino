@@ -437,10 +437,12 @@ uint8_t modeFocus = 0;
 bool modeEditing = false;
 uint8_t modeDraft = 0;
 bool editingWarning = false;
-unsigned long processElapsed = 0;
-unsigned long processStarted = 0;
+uint64_t processElapsed = 0;
+uint64_t processStarted = 0;
 
 bool processTimerRunning = false;
+static uint64_t processClock133(){return (uint64_t)esp_timer_get_time()/1000ULL;}
+static unsigned long processSeconds133(){return (unsigned long)((processElapsed+(processTimerRunning?processClock133()-processStarted:0ULL))/1000ULL);}
 
 // ---------- WEB TELEMETRY: история и журнал в RAM ----------
 // Температуры хранятся в десятых долях градуса: экономия 6 байт на точку.
@@ -1715,8 +1717,7 @@ void drawMainStatus(){
 }
 void drawMainTimer(){
   if(!screenCfg.showTimer)return;
-  unsigned long seconds=processElapsed/1000UL;
-  if(processTimerRunning)seconds+=(millis()-processStarted)/1000UL;
+  unsigned long seconds=processSeconds133();
   if(seconds==shownTimerSecond)return;
   shownTimerSecond=seconds;
   char buf[20];snprintf(buf,sizeof(buf),"%02lu:%02lu:%02lu",seconds/3600UL,(seconds/60UL)%60UL,seconds%60UL);
@@ -1764,7 +1765,7 @@ void updateMainDisplay(){
   }
 }
 void updateProcessTimer(){
-  const bool shouldRun=cfg.processMode!=0;const unsigned long now=millis();
+  const bool shouldRun=cfg.processMode!=0;const uint64_t now=processClock133();
   if(shouldRun&&!processTimerRunning){processElapsed=0;processStarted=now;processTimerRunning=true;shownTimerSecond=0xFFFFFFFFUL;addWebEvent("Начат новый запуск",0);}
   else if(!shouldRun&&processTimerRunning){processElapsed+=now-processStarted;processTimerRunning=false;shownTimerSecond=0xFFFFFFFFUL;}
 }
@@ -2332,7 +2333,7 @@ void handleMenu(){
     if(delta){timerResetChoice=(uint8_t)wrapIndex((int)timerResetChoice+delta,2);
       drawTimerResetRow(0);drawTimerResetRow(1);}
     if(buttonClick){
-      if(timerResetChoice==0){processElapsed=0;if(processTimerRunning)processStarted=millis();
+      if(timerResetChoice==0){processElapsed=0;if(processTimerRunning)processStarted=processClock133();
         addWebEvent("Таймер сброшен с дисплея",0);}
       page=PAGE_SUBMENU;drawSubmenu();
     }return;
@@ -2576,7 +2577,7 @@ static void tgPanelText114(uint8_t command,char* out,size_t cap){
  String text; text.reserve(960);
  const bool menu=command==TG_CMD_MENU, status=command==TG_CMD_STATUS;
  if(menu)text="DISTILLER PRO · Главное меню\nКонтроллер на связи.\nВыберите нужную информацию.";
- if(status){text="DISTILLER PRO · Состояние\n\nРежим: ";text+=processModes[cfg.processMode<=3?cfg.processMode:0];if(cfg.processMode!=0){unsigned long sec=(processElapsed+(processTimerRunning?millis()-processStarted:0UL))/1000UL;char t[40];snprintf(t,sizeof(t),"\nВремя процесса: %02lu:%02lu:%02lu",sec/3600,(sec/60)%60,sec%60);text+=t;}}
+ if(status){text="DISTILLER PRO · Состояние\n\nРежим: ";text+=processModes[cfg.processMode<=3?cfg.processMode:0];if(cfg.processMode!=0){unsigned long sec=processSeconds133();char t[40];snprintf(t,sizeof(t),"\nВремя процесса: %02lu:%02lu:%02lu",sec/3600,(sec/60)%60,sec%60);text+=t;}}
  bool sensorIssue=false;
  if(status||command==TG_CMD_TEMP){
   text+=status?"\n\nТемпература":"DISTILLER PRO · Температура";unsigned shown=0;
@@ -2724,8 +2725,7 @@ static uint16_t smartBad107[3]={},smartEpisodes107[3]={},smartJumps107[3]={};
 static uint8_t smartMode107=0;
 static bool archiveFailed256=false;static uint32_t archiveSeq256=0;
 String buildStatusJson() {
-  unsigned long seconds = processElapsed / 1000UL;
-  if (processTimerRunning) seconds += (millis() - processStarted) / 1000UL;
+  unsigned long seconds = processSeconds133();
   char timer[20];
   snprintf(timer, sizeof(timer), "%02lu:%02lu:%02lu",
            seconds / 3600UL, (seconds / 60UL) % 60UL, seconds % 60UL);
@@ -2867,11 +2867,15 @@ void sampleWebTelemetry() {
   tgObserve(states, oldStates, now);
   static bool criticalLogged=false,criticalSent=false;
   if(batterySensorOk){if(batteryCritical()&&!criticalLogged){addWebEvent("Критический заряд аккумулятора",2);criticalLogged=true;}else if(!batteryCritical()){if(criticalLogged)addWebEvent("Критический заряд снят",0);criticalLogged=false;criticalSent=false;}}
+  static uint32_t lowSince=0,batteryNotifyAttempt=0;static bool lowSent=false,lowTracking=false,batteryNotifyAttempted=false;
+  if(!batteryLow()){lowTracking=false;if(batterySensorOk&&batteryVoltage>batteryCfg.lowVoltage+0.10f)lowSent=false;}
+  if(batteryLow()&&!lowTracking){lowTracking=true;lowSince=now;}
   if(tg.mode){
-    if(batteryCritical()&&!criticalSent){char msg[80];snprintf(msg,sizeof(msg),"Критический заряд: %.2f V, %u%%",batteryVoltage,batteryPercent);criticalSent=tgEnqueue(4,255,msg)!=0;}
-    static uint32_t lowSince=0;static bool lowSent=false;
-    if(batteryLow()){if(!lowSince)lowSince=now;if(!lowSent&&now-lowSince>=30000UL){char msg[80];snprintf(msg,sizeof(msg),"Низкий заряд: %.2f V, %u%%",batteryVoltage,batteryPercent);tgEnqueue(4,255,msg);lowSent=true;}}
-    else {lowSince=0;if(batterySensorOk&&batteryVoltage>batteryCfg.lowVoltage+0.10f)lowSent=false;}
+    // Retry a rejected battery alert at a bounded cadence; never count a full queue as sent.
+    if((tg.mask&(1U<<4))&&(!batteryNotifyAttempted||now-batteryNotifyAttempt>=5000UL)){
+      if(batteryCritical()&&!criticalSent){batteryNotifyAttempted=true;batteryNotifyAttempt=now;char msg[80];snprintf(msg,sizeof(msg),"Критический заряд: %.2f V, %u%%",batteryVoltage,batteryPercent);criticalSent=tgEnqueue(4,255,msg)!=0;}
+      else if(batteryLow()&&!batteryCritical()&&!lowSent&&lowTracking&&now-lowSince>=30000UL){batteryNotifyAttempted=true;batteryNotifyAttempt=now;char msg[80];snprintf(msg,sizeof(msg),"Низкий заряд: %.2f V, %u%%",batteryVoltage,batteryPercent);lowSent=tgEnqueue(4,255,msg)!=0;}
+    }
     if(lastEventMode!=255&&lastEventMode!=0&&cfg.processMode==0)tgEnqueue(6,255,"Процесс завершён: режим ожидания");
   }
   int8_t st1=states[0],st2=states[1],st3=states[2];
@@ -3868,7 +3872,7 @@ void startAccessPoint() {
       snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/process/timer/reset");
       if(!requireUiRequest())return;
       if(webServer.arg("confirm")!="RESET_TIMER"){webServer.send(400,"application/json","{\"ok\":false,\"error\":\"Требуется подтверждение\"}");return;}
-      processElapsed=0;if(processTimerRunning)processStarted=millis();shownTimerSecond=0xFFFFFFFFUL;
+      processElapsed=0;if(processTimerRunning)processStarted=processClock133();shownTimerSecond=0xFFFFFFFFUL;
       addWebEvent("Таймер сброшен с веб-панели",0);
       if(page==PAGE_MAIN&&!screenBlanked)drawMainTimer();
       webServer.send(200,"application/json","{\"ok\":true}");
@@ -4275,7 +4279,11 @@ void loop() {
   sampleWebTelemetry();
   if(!onlineOtaBusy)smartTick256();
   if(!onlineOtaBusy)haPause116.store(otaStarted||otaSeen||otaRebootAt);
+  const bool ramWasLimited=ram117.limited;
   ram117.tick(millis(),ESP.getFreeHeap(),ESP.getMaxAllocHeap());
+  if(ramWasLimited!=ram117.limited && !onlineOtaBusy && !otaStarted){
+    addWebEvent(ram117.limited?"Мало свободной памяти: сетевые операции ограничены":"Свободная память восстановлена",ram117.limited?1:0);
+  }
   haTick();
   uint32_t currentTelemetryMs=(uint32_t)(millis()-sectionStarted);
   if(currentTelemetryMs>loopMaxTelemetryMs)loopMaxTelemetryMs=currentTelemetryMs;
