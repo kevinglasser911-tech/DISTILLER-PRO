@@ -182,6 +182,7 @@ static uint32_t otaRebootAt=0;
 static std::atomic<bool> haPause116{false}, haActive116{false};
 static NetGate117 network117;
 static RamPolicy117 ram117;
+static HeapTrend133 heapTrend133;
 static uint32_t previousStage117=0;
 static uint8_t resetCode117=0,rollbackState117=0;
 struct BootEntry117 {uint32_t stage;uint8_t reason;uint8_t pad[3];};
@@ -3155,6 +3156,9 @@ String buildDiagnosticsJson() {
   j += F(",\"netOwner117\":");j+=String(network117.owner());
   j += F(",\"ramLimited117\":");j+=ram117.limited?F("true"):F("false");
   j += F(",\"ramEntries117\":");j+=String(ram117.entries);
+  j += F(",\"heapTrendBaseline\":");j+=String(heapTrend133.baseline);
+  j += F(",\"heapTrendLowSamples\":");j+=String(heapTrend133.lowSamples);
+  j += F(",\"heapTrendWarning\":");j+=heapTrend133.warning?F("true"):F("false");
   j += F(",\"previousBootStage117\":");j+=String(previousStage117);
   j += F(",\"rollbackState117\":");j+=String(rollbackState117);
   j+=F(",\"bootHistory117\":[");for(uint8_t i=0;i<bootHistory117.count;i++){if(i)j+=',';const BootEntry117& b=bootHistory117.items[(bootHistory117.head+8-bootHistory117.count+i)%8];j+=F("{\"reason\":");j+=String(b.reason);j+=F(",\"stage\":");j+=String(b.stage);j+='}';}j+=']';
@@ -4280,7 +4284,11 @@ void loop() {
   if(!onlineOtaBusy)smartTick256();
   if(!onlineOtaBusy)haPause116.store(otaStarted||otaSeen||otaRebootAt);
   const bool ramWasLimited=ram117.limited;
-  ram117.tick(millis(),ESP.getFreeHeap(),ESP.getMaxAllocHeap());
+  const uint32_t freeNow133=ESP.getFreeHeap();
+  ram117.tick(millis(),freeNow133,ESP.getMaxAllocHeap());
+  const bool heapWasWarning133=heapTrend133.warning;
+  heapTrend133.tick(millis(),freeNow133,network117.owner()==NET_NONE117&&!tgBusy&&!onlineOtaBusy&&!otaStarted&&!wifiTrial&&!webWifiScanStarted&&homeWifiConnectedNow());
+  if(!heapWasWarning133&&heapTrend133.warning)addWebEvent("Устойчивое снижение свободной памяти; проверьте диагностику",1);
   if(ramWasLimited!=ram117.limited && !onlineOtaBusy && !otaStarted){
     addWebEvent(ram117.limited?"Мало свободной памяти: сетевые операции ограничены":"Свободная память восстановлена",ram117.limited?1:0);
   }
