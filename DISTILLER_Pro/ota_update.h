@@ -143,7 +143,9 @@ static void otaRoutes(){
   webServer.on("/api/ota",HTTP_POST,[](){ snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/ota");
     if(!otaRequestOk())otaFail(403,"Откройте штатную веб-панель для обновления");
     else if(otaStarted && otaComplete && otaIdle() && (!otaShaActive131||otaVerified131)){
-      if(Update.end(false)){addWebEvent(otaVerified131?"OTA: SHA-256 проверена, перезапуск":"OTA: прошивка записана, перезапуск",0);otaClearDigest131();otaStarted=false;otaHttpCode=200;otaMessage="Обновление записано. Перезагрузка";otaRebootAt=millis()+1200UL;}
+      if(network117.owner()!=NET_LOCAL117)otaFail(409,"Потеряна блокировка обновления");
+      else if(otaVerified131&&!otaPowerFresh())otaFail(409,"Питание нестабильно. Старая прошивка сохранена");
+      else if(Update.end(false)){addWebEvent(otaVerified131?"OTA: SHA-256 проверена, перезапуск":"OTA: прошивка записана, перезапуск",0);otaClearDigest131();otaStarted=false;otaHttpCode=200;otaMessage="Обновление записано. Перезагрузка";otaRebootAt=millis()+1200UL;}
       else otaFail(500,"Образ отклонён или ошибка проверки Flash");
     }else if(otaStarted)otaFail(409,"Загрузка не завершена или контроллер занят");
     else if(!otaSeen)otaFail(400,"Файл не получен");
