@@ -36,9 +36,14 @@ static void historyInit(){
  }else historyState119="mounted";
  HistoryCheckpoint a={},b={};bool va=historyInspect(0,a),vb=historyInspect(1,b);if(!va&&!vb){historyWriteFailed=LittleFS.exists(histPaths[0])||LittleFS.exists(histPaths[1]);return;}
  uint8_t slot=vb&&(!va||(int32_t)(b.seq-a.seq)>0)?1:0;HistoryCheckpoint h=slot?b:a;
- File f=LittleFS.open(histPaths[slot],"r");uint16_t restored=0;
- const uint16_t cap=h.magic==0x44504835UL?721:HISTORY_CAPACITY;
- if(!f||!ringRead121(f,sizeof(h),cap,h.head,h.count,historyData,HISTORY_CAPACITY,restored)){historyCount=0;historyWriteFailed=true;return;}
+ uint16_t restored=0;bool loaded=false;
+ for(uint8_t attempt=0;attempt<2;++attempt){
+  File f=LittleFS.open(histPaths[slot],"r");const uint16_t cap=h.magic==0x44504835UL?721:HISTORY_CAPACITY;
+  if(f&&ringRead121(f,sizeof(h),cap,h.head,h.count,historyData,HISTORY_CAPACITY,restored)){loaded=true;break;}
+  if(attempt||!(slot?va:vb))break;
+  slot^=1;h=slot?b:a;restored=0;
+ }
+ if(!loaded){historyCount=0;historyWriteFailed=true;return;}
  historyCount=restored;historyHead=restored%HISTORY_CAPACITY;historySeq=h.seq;historySlot=slot;historyRestored=true;
  // No RTC: don't invent wall-clock downtime; leave a visible gap in the relative timeline.
  historyClockOffset=h.clock+300UL;
@@ -47,7 +52,7 @@ static bool historySave(){
  if(!historyMounted||!historyCount)return false;
  uint32_t began=millis();HistoryCheckpoint h={0x44504836UL,historySeq+1,historyClockSeconds(),0,historyHead,historyCount,0,0};
  uint32_t crc=crc255(~0U,&h,sizeof(h));h.crc=~crc255(crc,historyData,sizeof(historyData));
- uint8_t target=historySlot==0?1:0;File f=LittleFS.open(histPaths[target],"w");bool ok=f&&f.write((uint8_t*)&h,sizeof(h))==sizeof(h)&&f.write((uint8_t*)historyData,sizeof(historyData))==sizeof(historyData);if(f){f.flush();f.close();}HistoryCheckpoint check={};ok=ok&&historyInspect(target,check);historyWriteMs=millis()-began;historyWriteFailed=!ok;if(ok){historySlot=target;historySeq=h.seq;historySavedAt=millis();}return ok;
+ uint8_t target=historySlot==0?1:0;File f=LittleFS.open(histPaths[target],"w");bool ok=f&&f.write((uint8_t*)&h,sizeof(h))==sizeof(h)&&f.write((uint8_t*)historyData,sizeof(historyData))==sizeof(historyData);if(f){f.flush();f.close();}HistoryCheckpoint check={};ok=ok&&historyInspect(target,check)&&check.seq==h.seq&&check.crc==h.crc;historyWriteMs=millis()-began;historyWriteFailed=!ok;if(ok){historySlot=target;historySeq=h.seq;historySavedAt=millis();}return ok;
 }
 static void historyTick(){if(!historyMounted||!historyCount||onlineOtaBusy||otaStarted||otaRebootAt||wifiTrial||webWifiScanStarted||ESP.getFreeHeap()<28000)return;if(millis()-historyLastAttempt<(historyWriteFailed?300000UL:900000UL))return;historyLastAttempt=millis();const bool wasFailed=historyWriteFailed;if(!historySave()){if(!wasFailed)addWebEvent("Не удалось записать историю во Flash",1);}else if(wasFailed)addWebEvent("Запись истории во Flash восстановлена",0);}
 static bool maintenanceAllowed(){return !onlineOtaBusy&&cfg.processMode==0&&!tgBusy&&!wifiTrial&&!webWifiScanStarted&&!otaStarted&&!otaRebootAt;}
