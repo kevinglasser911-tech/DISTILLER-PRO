@@ -28,5 +28,23 @@ struct RamPolicy117 {
   }
  }
 };
+// Trend, not proof of a leak. Sample only quiescent network periods.
+// Never restart or disable local monitoring because of this diagnostic.
+struct HeapTrend133 {
+ uint32_t last=0,baseline=0;
+ uint8_t warmup=0,lowSamples=0;
+ bool sampled=false,warning=false;
+ void tick(uint32_t now,uint32_t free,bool idle){
+  if(!idle||(sampled&&uint32_t(now-last)<60000UL))return;
+  sampled=true;last=now;
+  if(warmup<5){if(!warmup||free<baseline)baseline=free;++warmup;return;}
+  if(baseline>free&&baseline-free>=12000UL){
+   if(lowSamples<10)++lowSamples;
+   if(lowSamples>=10)warning=true;
+  }else{
+   lowSamples=0;warning=false;
+  }
+ }
+};
 // Confirm large upward jumps, but do not delay critical battery readings.
 static uint8_t batteryVotes117(int delta,bool critical){if(critical)return 1;if(delta<=-5)return 2;if(delta>=5)return 3;return 2;}
