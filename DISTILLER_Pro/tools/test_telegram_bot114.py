@@ -72,6 +72,7 @@ static void vQueueDelete(QueueHandle_t q){delete q;}
 static int xQueueSend(QueueHandle_t q,const void* p,int){memcpy(q->bytes.data(),p,q->size);q->filled=true;return pdTRUE;}
 static int xQueueReceive(QueueHandle_t q,void* p,int){if(!q->filled)return 0;memcpy(p,q->bytes.data(),q->size);q->filled=false;return pdTRUE;}
 static void xQueueReset(QueueHandle_t q){q->filled=false;}
+static bool tgSession=false;static void tgCloseSession(){tgSession=false;}
 static void tgWorker(void*){}
 static int xTaskCreate(void(*)(void*),const char*,unsigned,void*,int,void*){return pdPASS;}
 '''
@@ -89,9 +90,9 @@ int main(){
  tgEnqueue(1,0,"alarm");complete(poll,200,in);TgJob alarm=job();assert(alarm.op==TG_NOTIFY114&&!strcmp(alarm.text,"alarm"));complete(alarm,200);assert(!tgBusy);
  // The outgoing cooldown must not delay the interactive acknowledgement or edit.
  tick+=100;tgTask();TgJob ack=job();assert(ack.op==TG_ACK114&&!strcmp(ack.callback,"42"));complete(ack,200);assert(!tgBusy);tick+=100;tgTask();TgJob edit=job();assert(edit.op==TG_PANEL114&&edit.message==22&&!strcmp(edit.text,"panel 2"));complete(edit,400);assert(!tgBusy);assert(!tgPending114.command);
- tick+=4999;tgTask();assert(!tgBusy);tick+=1;tgTask();poll=job();assert(poll.op==TG_POLL114&&poll.offset==100);complete(poll,200);assert(tgBotOffset114==100);
+ tick+=4999;tgTask();assert(!tgBusy);tick+=1;tgTask();poll=job();assert(poll.op==TG_POLL114&&poll.offset==100);complete(poll,200);assert(tgBotOffset114==100&&tgBotNext114==tick+500);
  // Failure of poll does not suppress notifications. Failure of notification does not suppress poll.
- tick+=2000;tgTask();poll=job();uint32_t prevNext=tgNext;int last=tgLastCode;complete(poll,-1);assert(!tgBusy&&tgBotNext114==tick+5000&&tgNext==prevNext&&tgLastCode==last);
+ tick+=499;tgTask();assert(!tgBusy);tick++;tgTask();poll=job();uint32_t prevNext=tgNext;int last=tgLastCode;complete(poll,-1);assert(!tgBusy&&tgBotNext114==tick+5000&&tgNext==prevNext&&tgLastCode==last);
  tgEnqueue(7,TG_TEST_PLAIN126,"independent");tgTask();auto plain=job();assert(plain.op==TG_NOTIFY114);complete(plain,-1);assert(tgBotNext114==tick+5000);
  // Set a future notification retry; the poll still runs on time.
  tgNext=tick+15000;tick+=4999;tgTask();assert(!tgBusy);tick+=1;tgTask();poll=job();assert(poll.op==TG_POLL114);complete(poll,200);assert(!tgBusy);tgCount=0;tgNext=0;
@@ -121,7 +122,7 @@ int main(){
  tgEnqueue(7,TG_TEST_PLAIN126,"during callback delay");tgTask();plain=job();assert(plain.op==TG_NOTIFY114);complete(plain,200);assert(!tgBusy);
  // Bounded polling burst: once two bot requests ran, send queued notification even when poll due.
  tgPending114=TgIncoming114{};tgBotBurst127=2;tgBotNext114=0;tgNext=0;tgEnqueue(7,TG_TEST_PLAIN126,"fairness");tgTask();plain=job();assert(plain.op==TG_NOTIFY114);complete(plain,200);
- puts("PASS: scheduler 2s polling, independent retries, alarm priority, callback, no duplicate on failed edit, flood wait, stale generation, RAM, timezone layout and gateway isolation");}
+ puts("PASS: scheduler adaptive polling, independent retries, alarm priority, callback, no duplicate on failed edit, flood wait, stale generation, RAM, timezone layout and gateway isolation");}
 '''
 with tempfile.TemporaryDirectory() as d:
  f=Path(d)/'scheduler.cpp';f.write_text(code);exe=Path(d)/'scheduler';subprocess.run(['g++','-std=c++11','-I',str(root),str(f),'-Wl,-l:libcjson.so.1','-o',str(exe)],check=True);subprocess.run([str(exe)],check=True)
@@ -146,13 +147,17 @@ static constexpr unsigned TG_MIN_HEAP=65000,TG_MIN_BLOCK=28000;static const int 
 class WiFiClientSecure{public:void setCACert(const char* p){assert(!strcmp(p,"CA"));}void setHandshakeTimeout(unsigned n){assert(n==15);}int lastError(char*,size_t){return -42;}};
 static struct {template<class... A>void printf(const char*,A...){}} Serial;
 static String lastUrl,lastBody,response;static int responseCode=200;static bool transportError=false;static unsigned calls=0;
-class HTTPClient{public:void setConnectTimeout(int n){assert(n==8000);}void setTimeout(int n){assert(n==12000);}bool begin(WiFiClientSecure&,const String& url){lastUrl=url;++calls;return true;}void addHeader(const char*,const char*){}int POST(const String& body){lastBody=body;return responseCode;}int writeToStream(Stream* sink){if(transportError)return -1;size_t n=sink->write((const uint8_t*)response.data(),response.size());return n==response.size()?(int)n:-1;}void end(){}};
+class HTTPClient{public:void setReuse(bool enabled){assert(enabled);}bool setURL(const String& path){lastUrl=path;return true;}void setConnectTimeout(int n){assert(n==8000);}void setTimeout(int n){assert(n==12000);}bool begin(WiFiClientSecure&,const String& url){lastUrl=url;++calls;return true;}void addHeader(const char*,const char*){}int POST(const String& body){lastBody=body;return responseCode;}int writeToStream(Stream* sink){if(transportError)return -1;size_t n=sink->write((const uint8_t*)response.data(),response.size());return n==response.size()?(int)n:-1;}void end(){}};
 '''
 code=mock2+header+jobdef+transport+r'''
 int main(){TgJob job={};strcpy(job.chat,"1234567890123");strcpy(job.token,"1:test");strcpy(job.text,"hello \"world\"\nline");job.command=TG_CMD_TEMP;int tls=0;
  assert(tgPanelHttp114(job,tls)==200&&lastUrl.find("/sendMessage")!=String::npos);auto j=cJSON_ParseWithOpts(lastBody.c_str(),nullptr,1);assert(j&&!strcmp(tgString114(j,"chat_id"),job.chat)&&!strcmp(tgString114(j,"text"),job.text));auto row=tgField114(tgField114(j,"reply_markup"),"inline_keyboard")->child;while(row->next)row=row->next;assert(!strcmp(tgString114(row->child,"callback_data"),"dp:temp"));cJSON_Delete(j);
  job.message=22;responseCode=400;response="{\"ok\":false,\"description\":\"Bad Request: message is not modified\"}";assert(tgPanelHttp114(job,tls)==200&&lastUrl.find("/editMessageText")!=String::npos);response="{\"ok\":false,\"description\":\"not found\"}";assert(tgPanelHttp114(job,tls)==400);j=cJSON_ParseWithOpts(lastBody.c_str(),nullptr,1);assert(j&&tgField114(j,"message_id")->valueint==22);cJSON_Delete(j);
- strcpy(job.callback,"123");responseCode=200;assert(tgAckHttp114(job,tls)==200&&lastUrl.find("/answerCallbackQuery")!=String::npos);j=cJSON_ParseWithOpts(lastBody.c_str(),nullptr,1);assert(j&&!strcmp(tgString114(j,"callback_query_id"),"123"));cJSON_Delete(j);
+ job.op=TG_POLL114;responseCode=200;response="{}";
+ {TgBody114 b;assert(tgBotHttp114(job,"getUpdates","{}",&b,tls)==200);}
+ unsigned opened=calls;job.op=TG_ACK114;strcpy(job.callback,"123");responseCode=200;assert(tgAckHttp114(job,tls)==200&&lastUrl.find("/answerCallbackQuery")!=String::npos);j=cJSON_ParseWithOpts(lastBody.c_str(),nullptr,1);assert(j&&!strcmp(tgString114(j,"callback_query_id"),"123"));cJSON_Delete(j);
+ assert(calls==opened&&tgSession);job.op=TG_PANEL114;assert(tgPanelHttp114(job,tls)==200&&calls==opened&&!tgSession);
+ job.op=TG_POLL114;
  {TgBody114 b;response=std::string(9000,'x');assert(tgBotHttp114(job,"getUpdates","{}",&b,tls)==200&&b.overflow&&strlen(b.text())==8192);}
  {TgBody114 b;transportError=true;assert(tgBotHttp114(job,"getUpdates","{}",&b,tls)==-2);transportError=false;}
  unsigned before=calls;heap=40000;assert(tgPanelHttp114(job,tls)==TG_RAM_WAIT117&&calls==before);
