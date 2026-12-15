@@ -68,3 +68,33 @@ with tempfile.TemporaryDirectory() as d:
  p=Path(d)/'health.js'
  p.write_text(mock+fragment+tests)
  subprocess.run(['node',str(p)],check=True)
+
+
+# Absolute uptime remains monotonic when the legacy 32-bit millisecond clock wraps.
+firmware=(root/'DISTILLER_Pro.ino').read_text()
+a=firmware.index('static uint32_t uptimeSeconds133(){')
+b=firmware.index('\n',a)
+uptime_code=firmware[a:b]
+cpp=r'''#include <cassert>
+#include <cstdint>
+int64_t tick=0;
+int64_t esp_timer_get_time(){return tick;}
+'''+uptime_code+r'''
+int main(){
+ tick=0;assert(uptimeSeconds133()==0);
+ tick=4294967295000LL;assert(uptimeSeconds133()==4294967);
+ const uint32_t start=uptimeSeconds133();
+ tick=4294970000000LL;assert(uptimeSeconds133()==4294970);
+ assert(uptimeSeconds133()-start==3);
+ tick=8640000000000LL;assert(uptimeSeconds133()==8640000);
+}
+'''
+with tempfile.TemporaryDirectory() as d:
+ p=Path(d)/'uptime.cpp';p.write_text(cpp);exe=Path(d)/'uptime'
+ subprocess.run(['g++','-std=c++11',str(p),'-o',str(exe)],check=True)
+ subprocess.run([str(exe)],check=True)
+assert 'a.uptime=uptimeSeconds133()' in (root/'ha_mqtt.h').read_text()
+assert 'processArchiveStarted = archiveNow;' in firmware
+assert 'rr.duration=archiveNow-runArchiveStarted;' in firmware
+assert 'e.seconds = uptimeSeconds133();' in firmware
+print('PASS: monotonic uptime, 49.7-day rollover, archive and Home Assistant source integration')

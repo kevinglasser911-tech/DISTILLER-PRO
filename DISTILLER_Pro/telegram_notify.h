@@ -92,8 +92,33 @@ static uint8_t tgPick(){uint8_t best=0;for(uint8_t i=1;i<tgCount;i++){const bool
 // Confirm transitions for three seconds; no startup-normal or disabled-channel alerts.
 static void tgObserve(const int8_t* states,const int8_t* oldStates,uint32_t now){
  (void)oldStates;if(!tg.mode)return;
- static int8_t candidate[3]={-1,-1,-1}, stable[3]={-1,-1,-1};static uint32_t since[3]={0,0,0};
- for(uint8_t c=0;c<3;c++){int8_t st=states[c];if(st<0){candidate[c]=stable[c]=-1;continue;}if(candidate[c]!=st){candidate[c]=st;since[c]=now;continue;}if(st==stable[c]||now-since[c]<3000UL)continue;int8_t prev=stable[c];stable[c]=st;if(st==1&&prev<0)continue;if((prev==0||prev==4)&&(st==2||st==3)){char restored[120];snprintf(restored,sizeof(restored),"%s: СВЯЗЬ ВОССТАНОВЛЕНА",channelName(c));tgEnqueue(3,c,restored);}uint8_t kind=st==3?1:st==2?0:(st==0||st==4)?2:3;char msg[120];if(st>=1&&st<=3)snprintf(msg,sizeof(msg),"%s: %s, %.1f C",channelName(c),st==3?"АВАРИЯ":st==2?"ПРЕДУПРЕЖДЕНИЕ":(prev==0||prev==4)?"СВЯЗЬ ВОССТАНОВЛЕНА":"НОРМА",channelTemperature(c));else snprintf(msg,sizeof(msg),"%s: %s",channelName(c),st==4?"ОШИБКА ЧТЕНИЯ":"НЕТ СВЯЗИ");tgEnqueue(kind,c,msg);}
+ static int8_t candidate[3]={-1,-1,-1},stable[3]={-1,-1,-1};
+ static uint32_t since[3]={0,0,0},lastAttempt[3]={0,0,0};
+ static bool attempted[3]={false,false,false};
+ for(uint8_t c=0;c<3;c++){
+  int8_t st=states[c];
+  if(st<0){candidate[c]=stable[c]=-1;attempted[c]=false;continue;}
+  if(candidate[c]!=st){candidate[c]=st;since[c]=now;attempted[c]=false;continue;}
+  if(st==stable[c]||now-since[c]<3000UL)continue;
+  const int8_t prev=stable[c];
+  if(st==1&&prev<0){stable[c]=st;continue;}
+  const uint8_t kind=st==3?1:st==2?0:(st==0||st==4)?2:3;
+  const bool enabled=(tg.mask&(1U<<kind))!=0;
+  if(enabled){
+   // A saturated queue is not confirmation of delivery. Keep the transition
+   // pending and retry without allocating or incrementing drop counters every loop.
+   if(attempted[c]&&now-lastAttempt[c]<5000UL)continue;
+   attempted[c]=true;lastAttempt[c]=now;
+   char msg[120];
+   if(st>=1&&st<=3)snprintf(msg,sizeof(msg),"%s: %s, %.1f C",channelName(c),st==3?"АВАРИЯ":st==2?"ПРЕДУПРЕЖДЕНИЕ":(prev==0||prev==4)?"СВЯЗЬ ВОССТАНОВЛЕНА":"НОРМА",channelTemperature(c));
+   else snprintf(msg,sizeof(msg),"%s: %s",channelName(c),st==4?"ОШИБКА ЧТЕНИЯ":"НЕТ СВЯЗИ");
+   if(!tgEnqueue(kind,c,msg))continue;
+  }
+  stable[c]=st;attempted[c]=false;
+  if((prev==0||prev==4)&&(st==2||st==3)){
+   char restored[120];snprintf(restored,sizeof(restored),"%s: СВЯЗЬ ВОССТАНОВЛЕНА",channelName(c));tgEnqueue(3,c,restored);
+  }
+ }
 }
 static bool tgValid(const String& v,size_t max,bool token){if(!v.length()||v.length()>=max)return false;for(unsigned i=0;i<v.length();i++){char c=v[i];if(token?!(isalnum((unsigned char)c)||c==':'||c=='_'||c=='-'):!(isalnum((unsigned char)c)||c=='_'||c=='-'))return false;}return true;}
 static void tgRoutes(){

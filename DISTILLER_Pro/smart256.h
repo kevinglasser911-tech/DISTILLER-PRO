@@ -45,9 +45,14 @@ static bool archiveInspect256(uint8_t slot,Archive256 &h){
 }
 static void archiveInit256(){
  if(!historyMounted)return;Archive256 a={},b={};bool va=archiveInspect256(0,a),vb=archiveInspect256(1,b);if(!va&&!vb){archiveFailed256=LittleFS.exists(archivePaths256[0])||LittleFS.exists(archivePaths256[1]);return;}
- uint8_t slot=vb&&(!va||(int32_t)(b.seq-a.seq)>0)?1:0;Archive256 h=slot?b:a;File f=LittleFS.open(archivePaths256[slot],"r");
- const uint16_t cap=h.magic==0x44504136UL?100:EVENT_CAPACITY;uint16_t restored=0;
- if(!f||!ringRead121(f,sizeof(h),cap,h.eh,h.ec,eventData,EVENT_CAPACITY,restored)||!f.seek(sizeof(h)+sizeof(EventItem)*cap)||f.read((uint8_t*)processArchive,sizeof(processArchive))!=sizeof(processArchive)||f.read((uint8_t*)runArchive,sizeof(runArchive))!=sizeof(runArchive)){archiveFailed256=true;return;}
+ uint8_t slot=vb&&(!va||(int32_t)(b.seq-a.seq)>0)?1:0;Archive256 h=slot?b:a;uint16_t restored=0;bool loaded=false;
+ for(uint8_t attempt=0;attempt<2;++attempt){
+  File f=LittleFS.open(archivePaths256[slot],"r");const uint16_t cap=h.magic==0x44504136UL?100:EVENT_CAPACITY;
+  if(f&&ringRead121(f,sizeof(h),cap,h.eh,h.ec,eventData,EVENT_CAPACITY,restored)&&f.seek(sizeof(h)+sizeof(EventItem)*cap)&&f.read((uint8_t*)processArchive,sizeof(processArchive))==sizeof(processArchive)&&f.read((uint8_t*)runArchive,sizeof(runArchive))==sizeof(runArchive)){loaded=true;break;}
+  if(attempt||!(slot?va:vb))break;
+  slot^=1;h=slot?b:a;restored=0;
+ }
+ if(!loaded){archiveFailed256=true;return;}
  for(uint8_t i=0;i<EVENT_CAPACITY;i++)eventData[i].text[sizeof(eventData[i].text)-1]=0;
  eventHead=restored%EVENT_CAPACITY;eventCount=restored;processArchiveHead=h.ph;processArchiveCount=h.pc;runArchiveHead=h.rh;runArchiveCount=h.rc;archiveSlot256=slot;archiveSeq256=h.seq;
  if(h.active)addWebEvent("Последняя копия сделана во время активного процесса. Автовозобновление отключено",1);
@@ -55,7 +60,7 @@ static void archiveInit256(){
 static bool archiveSave256(){
  Archive256 h={0x44504137UL,archiveSeq256+1,0,eventHead,eventCount,processArchiveHead,processArchiveCount,runArchiveHead,runArchiveCount,(uint8_t)runArchiveActive,0};
  uint32_t crc=crc255(~0U,&h,sizeof(h));crc=crc255(crc,eventData,sizeof(eventData));crc=crc255(crc,processArchive,sizeof(processArchive));h.crc=~crc255(crc,runArchive,sizeof(runArchive));
- uint8_t target=archiveSlot256==0?1:0;File f=LittleFS.open(archivePaths256[target],"w");bool ok=f&&f.write((uint8_t*)&h,sizeof(h))==sizeof(h)&&f.write((uint8_t*)eventData,sizeof(eventData))==sizeof(eventData)&&f.write((uint8_t*)processArchive,sizeof(processArchive))==sizeof(processArchive)&&f.write((uint8_t*)runArchive,sizeof(runArchive))==sizeof(runArchive);if(f){f.flush();f.close();}Archive256 verify={};ok=ok&&archiveInspect256(target,verify);archiveFailed256=!ok;if(ok){archiveSlot256=target;archiveSeq256=h.seq;archiveSavedRev256=eventRevision;archiveSavedActive256=runArchiveActive;}return ok;
+ uint8_t target=archiveSlot256==0?1:0;File f=LittleFS.open(archivePaths256[target],"w");bool ok=f&&f.write((uint8_t*)&h,sizeof(h))==sizeof(h)&&f.write((uint8_t*)eventData,sizeof(eventData))==sizeof(eventData)&&f.write((uint8_t*)processArchive,sizeof(processArchive))==sizeof(processArchive)&&f.write((uint8_t*)runArchive,sizeof(runArchive))==sizeof(runArchive);if(f){f.flush();f.close();}Archive256 verify={};ok=ok&&archiveInspect256(target,verify)&&verify.seq==h.seq&&verify.crc==h.crc;archiveFailed256=!ok;if(ok){archiveSlot256=target;archiveSeq256=h.seq;archiveSavedRev256=eventRevision;archiveSavedActive256=runArchiveActive;}return ok;
 }
 static void archiveTick256(){
  if(!historyMounted||onlineOtaBusy||otaStarted||otaRebootAt||wifiTrial||webWifiScanStarted||ESP.getFreeHeap()<28000)return;

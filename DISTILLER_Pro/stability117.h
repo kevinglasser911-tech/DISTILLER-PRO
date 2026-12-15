@@ -12,6 +12,39 @@ public:
  uint8_t owner()const{return (uint8_t)owner_.load();}
 };
 struct NetLease117 {NetGate117& gate;NetOwner117 who;bool held;NetLease117(NetGate117& g,NetOwner117 w):gate(g),who(w),held(g.acquire(w)){} void release(){if(held){gate.release(who);held=false;}}~NetLease117(){release();}NetLease117(const NetLease117&)=delete;};
-struct RamPolicy117 {bool limited=false;uint32_t recoveredAt=0;uint32_t entries=0;void tick(uint32_t now,uint32_t free,uint32_t block){if(free<45000||block<16000){if(!limited)++entries;limited=true;recoveredAt=0;}else if(limited){if(free>=60000&&block>=24000){if(!recoveredAt)recoveredAt=now?now:1;if(uint32_t(now-recoveredAt)>=15000&&now!=0){limited=false;recoveredAt=0;}}else recoveredAt=0;}}};
+// Explicit recovery state avoids a sentinel collision at millis() rollover.
+struct RamPolicy117 {
+ bool limited=false,recovering=false;
+ uint32_t recoveredAt=0,entries=0;
+ void tick(uint32_t now,uint32_t free,uint32_t block){
+  if(free<45000||block<16000){
+   if(!limited&&entries!=UINT32_MAX)++entries;
+   limited=true;recovering=false;recoveredAt=0;
+  }else if(limited){
+   if(free>=60000&&block>=24000){
+    if(!recovering){recovering=true;recoveredAt=now;}
+    else if(uint32_t(now-recoveredAt)>=15000UL){limited=false;recovering=false;recoveredAt=0;}
+   }else{recovering=false;recoveredAt=0;}
+  }
+ }
+};
+// Trend, not proof of a leak. Sample only quiescent network periods.
+// Never restart or disable local monitoring because of this diagnostic.
+struct HeapTrend133 {
+ uint32_t last=0,baseline=0;
+ uint8_t warmup=0,lowSamples=0;
+ bool sampled=false,warning=false;
+ void tick(uint32_t now,uint32_t free,bool idle){
+  if(!idle||(sampled&&uint32_t(now-last)<60000UL))return;
+  sampled=true;last=now;
+  if(warmup<5){if(!warmup||free<baseline)baseline=free;++warmup;return;}
+  if(baseline>free&&baseline-free>=12000UL){
+   if(lowSamples<10)++lowSamples;
+   if(lowSamples>=10)warning=true;
+  }else{
+   lowSamples=0;warning=false;
+  }
+ }
+};
 // Confirm large upward jumps, but do not delay critical battery readings.
 static uint8_t batteryVotes117(int delta,bool critical){if(critical)return 1;if(delta<=-5)return 2;if(delta>=5)return 3;return 2;}
