@@ -106,6 +106,7 @@ static void otaUpload(){
       if(!otaPowerFresh()){otaFail(409,"Подключите стабильное питание USB");return;}
     }
     if(!network117.acquire(NET_LOCAL117)){otaFail(409,"Сеть занята, повторите загрузку");return;}
+    tgCloseSession(); // otaIdle() ruled out an active Telegram worker.
     haPause116.store(true);
     if(!recoveryOnly&&(eepromBatch||(EEPROM.dirty()&&!persistEeprom()))){otaFail(500,"Ошибка записи настроек во Flash. Обновление остановлено");return;}
     if(!Update.begin(otaExpected,U_FLASH)){otaFail(500,"Не удалось выделить ресурсы или начать запись Flash. Проверьте RAM и раздел OTA");return;}

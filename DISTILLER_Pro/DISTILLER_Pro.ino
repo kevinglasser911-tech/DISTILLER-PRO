@@ -2807,6 +2807,10 @@ static uint16_t smartBad107[3]={},smartEpisodes107[3]={},smartJumps107[3]={};
 static uint8_t smartMode107=0;
 static bool archiveFailed256=false;static uint32_t archiveSeq256=0;
 String buildStatusJson() {
+  // Measure before allocating the response. A status request should not count
+  // its own JSON buffer as application memory.
+  const uint32_t statusHeapFree=ESP.getFreeHeap();
+  const uint32_t statusHeapTotal=ESP.getHeapSize();
   unsigned long seconds = processElapsed / 1000UL;
   if (processTimerRunning) seconds += (millis() - processStarted) / 1000UL;
   char timer[20];
@@ -2835,8 +2839,9 @@ String buildStatusJson() {
   const int cpuHealth=healthCpuValue();
   json += F(",\"cpuLoad\":");if(cpuHealth>=0)json+=String(cpuHealth);else json+=F("null");
   json += F(",\"panelIp\":\"");json+=homeWifiConnectedNow()?WiFi.localIP().toString():wifiAPEnabled?WiFi.softAPIP().toString():String("");json+='"';
-  json += F(",\"heapFree\":"); json += ESP.getFreeHeap();
-  json += F(",\"heapTotal\":"); json += ESP.getHeapSize();
+  json += F(",\"heapFree\":"); json += statusHeapFree;
+  json += F(",\"heapTotal\":"); json += statusHeapTotal;
+  json += F(",\"telegramBusy\":"); json += tgBusy?F("true"):F("false");
   json += F(",\"wifiRssi\":"); if(homeWifiConnectedNow()) json += String(WiFi.RSSI()); else json += F("null");
   json += F(",\"wifiApEnabled\":"); json += wifiAPEnabled?F("true"):F("false");
   json += F(",\"ramLimited117\":");json+=ram117.limited?F("true"):F("false");

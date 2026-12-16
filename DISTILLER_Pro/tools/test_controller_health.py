@@ -68,3 +68,47 @@ with tempfile.TemporaryDirectory() as d:
  p=Path(d)/'health.js'
  p.write_text(mock+fragment+tests)
  subprocess.run(['node',str(p)],check=True)
+
+# Exercise the firmware's actual sampler, independent of browser refreshes.
+ino=(root/'DISTILLER_Pro.ino').read_text()
+status=ino[ino.index('String buildStatusJson() {'):]
+assert status.index('statusHeapFree=ESP.getFreeHeap()') < status.index('json.reserve(')
+assert 'json += statusHeapFree;' in status
+sampler=ino[ino.index('static void healthCpuSample(){'):ino.index('#else',ino.index('static void healthCpuSample(){'))]
+native=r'''
+#include <cstdint>
+#include <cassert>
+#include <cstdio>
+static uint32_t nowMs,healthLastMs,healthPrevTicks,healthPrevBusy,healthTicks,healthBusyTicks;
+static int healthCpuPercent=-1;
+static bool healthCpuAvailable=true;
+static uint32_t millis(){return nowMs;}
+#define portENTER_CRITICAL(m)
+#define portEXIT_CRITICAL(m)
+'''+sampler+r'''
+int main(){
+ assert(healthCpuValue()==-1);
+ for(unsigned sec=1;sec<=60;++sec){
+   nowMs+=1000;healthTicks+=1000;healthBusyTicks+=180;
+   healthCpuSample();
+   assert(healthCpuValue()==(sec==1?-1:18));
+ }
+ nowMs+=1000;healthTicks+=1000;healthBusyTicks+=1000;healthCpuSample();
+ assert(healthCpuValue()==18);
+ nowMs+=1000;healthTicks+=1000;healthBusyTicks+=1000;healthCpuSample();
+ assert(healthCpuValue()==100);
+ nowMs+=2000;healthTicks+=2000;healthCpuSample();assert(healthCpuValue()==0);
+ // Counter rollover must not look like a CPU spike.
+ nowMs=healthLastMs=healthTicks=healthPrevTicks=UINT32_MAX-850;
+ healthBusyTicks=healthPrevBusy=UINT32_MAX-90;
+ nowMs+=2000;healthTicks+=2000;healthBusyTicks+=360;healthCpuSample();
+ assert(healthCpuValue()==18);
+ nowMs+=2000;healthCpuSample();assert(healthCpuValue()==-1);
+ puts("PASS: steady CPU, 1s reads, 2s sampling, 100% and 0%, rollover and missing ticks");
+}
+'''
+with tempfile.TemporaryDirectory() as d:
+ p=Path(d)/'health.cpp'
+ p.write_text(native)
+ subprocess.run(['g++','-std=c++11',str(p),'-o',str(p.with_suffix(''))],check=True)
+ subprocess.run([str(p.with_suffix(''))],check=True)

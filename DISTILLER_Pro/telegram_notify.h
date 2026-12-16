@@ -172,26 +172,42 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 // Limit incoming JSON without trusting Content-Length; HTTPClient decodes chunked bodies.
 class TgBody114 : public Stream {
  static constexpr size_t CAP=8192;
+ // Empty getUpdates results fit here, including when the server uses chunks.
+ char small_[65]={};
  std::unique_ptr<char[]> data_;
  size_t used_=0;
 public:
- bool overflow=false;
- bool prepare(){if(ESP.getFreeHeap()<CAP+4096||ESP.getMaxAllocHeap()<CAP+1)return false;data_.reset(new(std::nothrow) char[CAP+1]);if(data_)data_[0]=0;return bool(data_);}
- const char* text()const{return data_?data_.get():"";}
+ bool overflow=false,noMemory=false;
+ const char* text()const{return data_?data_.get():small_;}
  int available() override{return 0;}int read() override{return -1;}int peek() override{return -1;}void flush() override{}
  size_t write(uint8_t b) override{return write(&b,1);}
- size_t write(const uint8_t* b,size_t n) override{if(!data_)return 0;size_t take=n<CAP-used_?n:CAP-used_;memcpy(data_.get()+used_,b,take);used_+=take;data_[used_]=0;if(take!=n)overflow=true;return take;}
+ size_t write(const uint8_t* b,size_t n) override{
+  if(noMemory||!n)return 0;
+  const size_t take=n<CAP-used_?n:CAP-used_;
+  if(!data_&&used_+take>=sizeof(small_)){
+   if(ESP.getFreeHeap()>=CAP+4096&&ESP.getMaxAllocHeap()>=CAP+1)
+    data_.reset(new(std::nothrow) char[CAP+1]);
+   if(!data_){noMemory=true;return 0;}
+   memcpy(data_.get(),small_,used_);
+  }
+  char* dst=data_?data_.get():small_;
+  memcpy(dst+used_,b,take);used_+=take;dst[used_]=0;
+  if(take!=n)overflow=true;
+  return take;
+ }
 };
 // Single owner: worker until tgDone117, then loop until the next dispatch.
 // Destroy HTTPClient first so its client pointer remains valid during teardown.
 struct TgSession {
  WiFiClientSecure client;
  HTTPClient http;
+ uint8_t emptyPolls=0;
 };
 static std::unique_ptr<TgSession> tgSession;
 static void tgCloseSession(){tgSession.reset();}
 static int tgBotHttp114(const TgJob& job,const char* method,const String& body,TgBody114* reply,int& tls){
  if(ESP.getFreeHeap()<TG_MIN_HEAP||ESP.getMaxAllocHeap()<TG_MIN_BLOCK)return TG_RAM_WAIT117;
+ if(tgSession&&!tgSession->http.connected())tgCloseSession();
  const bool reuse=bool(tgSession);
  if(!reuse)tgSession.reset(new(std::nothrow) TgSession);
  if(!tgSession)return TG_RAM_WAIT117;
@@ -208,8 +224,9 @@ static int tgBotHttp114(const TgJob& job,const char* method,const String& body,T
  http.addHeader("Content-Type","application/json");int code=http.POST(body);
  if(code<0){char err[96]={};tls=client.lastError(err,sizeof(err));Serial.printf("Telegram HTTPS: HTTP %d, TLS %d (%s)\n",code,tls,err);}
  if(reply&&(code==200||code==400)){
-  if(!reply->prepare())code=TG_RAM_WAIT117;
-  else if(http.writeToStream(reply)<0&&!reply->overflow)code=-2;
+  const int bytes=http.writeToStream(reply);
+  if(reply->noMemory)code=TG_RAM_WAIT117;
+  else if(bytes<0&&!reply->overflow)code=-2;
  }
  // Keep only fully consumed responses. Never replay a failed POST here.
  if(code!=200||!reply||reply->overflow||job.op==TG_PANEL114)tgCloseSession();
@@ -230,6 +247,15 @@ static int tgPanelHttp114(const TgJob& job,int& tls){
  // Callback edits never create a second message. /menu creates a new menu explicitly.
  return code;
 }
+static void tgFinishBotHttp(const TgJob& job,int code,const TgIncoming114& incoming){
+  // Only fully consumed, valid empty polls may share an idle connection.
+  // Bound its lifetime even if Telegram allows indefinite keep-alive.
+  const bool emptyPoll=code==200&&job.op==TG_POLL114&&!incoming.update;
+  const bool keepPoll=emptyPoll&&tgSession&&++tgSession->emptyPolls<15;
+  const bool callback=job.op==TG_POLL114&&incoming.command&&incoming.callback[0];
+  if(code!=200||(!keepPoll&&!callback&&job.op!=TG_ACK114))tgCloseSession();
+}
+
 // Worker owns only a copied job. All queue/settings mutations remain in loop().
 static void tgWorker(void*) {
  TgJob job;
@@ -265,7 +291,7 @@ static void tgWorker(void*) {
     WiFiClient tcp; probe=tcp.connect(ip,443,1500)?3:2; tcp.stop();
    }
   }
-  if(code!=200||(job.op!=TG_ACK114&&!(job.op==TG_POLL114&&incoming.command&&incoming.callback[0])))tgCloseSession();
+  tgFinishBotHttp(job,code,incoming);
   TgResult result={};result.generation=job.generation;result.id=job.id;result.duration=millis()-started;result.code=code;result.tls=tls;result.probe=probe;result.op=job.op;result.message=job.message;result.command=job.command;result.incoming=incoming;
   memcpy(result.ip,ipText,sizeof(result.ip));
   memset(&job,0,sizeof(job));
@@ -289,10 +315,16 @@ static void tgTask(bool allowStart=true){
  const uint32_t now127=millis();
  uint32_t* deadlines[]={&tgSessionUntil,&tgActiveUntil,&tgNext,&tgBotNext114,&tgFloodUntil114,&tgBotActionAt114,&tgRamRetry125,&tgRetryWorkerAt};
  for(auto deadline:deadlines)if(*deadline&&(int32_t)(now127-*deadline)>=0)*deadline=0;
+ if(!tgBusy&&tgBotGeneration114!=tgGeneration)tgCloseSession();
  if(tgBotGeneration114!=tgGeneration){tgActiveUntil=0;memset(tgStageMs,0,sizeof(tgStageMs));tgBotGeneration114=tgGeneration;tgBotOffset114=0;tgBotBurst127=0;tgLastUpdate127=millis();tgBotNext114=millis()+1000UL;tgBotCode114=0;tgBotErrors128=0;tgBotTls128=0;tgBotLastMs128=0;tgBotMaxMs128=0;tgBotLastOp128=TG_POLL114;tgFloodUntil114=0;tgBotActionAt114=0;tgPanelRetries125=0;tgRamRetry125=0;tgPending114=TgIncoming114{};}
+ static uint32_t lastSessionCheck=0;
+ bool justFinished=false;
  TgResult r;
  if(tgDone117.load()&&tgResults&&xQueueReceive(tgResults,&r,0)==pdTRUE){
-  tgBusy=false;tgDone117.store(false);tgSessionUntil=millis()+1000UL;
+  tgBusy=false;tgDone117.store(false);justFinished=true;
+  if(r.generation!=tgGeneration)tgCloseSession();
+  const bool emptyPoll=r.op==TG_POLL114&&r.code==200&&!r.incoming.update;
+  tgSessionUntil=millis()+(emptyPoll?3000UL:1000UL);
   vQueueDelete(tgJobs);vQueueDelete(tgResults);tgJobs=tgResults=nullptr;
   if(r.generation==tgGeneration){if(r.op==TG_NOTIFY114)tgBotBurst127=0;else if(tgBotBurst127<255)++tgBotBurst127;}
   if(r.generation==tgGeneration&&r.code==429)tgFloodUntil114=millis()+120000UL;
@@ -325,11 +357,18 @@ static void tgTask(bool allowStart=true){
    }
   }
  }
- // Retain TLS only across callback -> ACK -> edit, for at most 1s per gap.
- if(!tgBusy&&tgSession&&(!allowStart||!tgPending114.message||!tgPending114.command||
-    !tgSessionUntil||
-    ram117.limited||ESP.getFreeHeap()<TG_START_HEAP||ESP.getMaxAllocHeap()<TG_MIN_BLOCK||
-    WiFi.status()!=WL_CONNECTED||wifiTrial||webWifiScanStarted))tgCloseSession();
+ // Keep sufficient headroom for the next worker. Never hold an idle TLS
+ // session at the expense of an alert, OTA, or a different network owner.
+ if(!tgBusy&&tgSession){
+  if(!allowStart||!tgSessionUntil||!tgBotEnabled127()||ram117.limited||
+     (tgCount&&!tgPending114.command)||network117.owner()!=NET_NONE117||
+     WiFi.status()!=WL_CONNECTED||wifiTrial||webWifiScanStarted)tgCloseSession();
+  else if(justFinished||uint32_t(now127-lastSessionCheck)>=250U){
+   // Avoid an extra heap walk on every iteration of loop().
+   lastSessionCheck=now127;
+   if(ESP.getFreeHeap()<TG_START_HEAP+4096UL||ESP.getMaxAllocHeap()<TG_MIN_BLOCK)tgCloseSession();
+  }
+ }
  // Always consume a finished worker, even while OTA reserves the network.
  if(!allowStart){if(!tgBusy&&tgJobs&&tgResults){vQueueDelete(tgJobs);vQueueDelete(tgResults);tgJobs=tgResults=nullptr;}return;}
  if(!tgBusy&&(!tg.mode||tg.mode==2||(!tgCount&&!tgBotEnabled127()))&&tgJobs&&tgResults){vQueueDelete(tgJobs);vQueueDelete(tgResults);tgJobs=tgResults=nullptr;}

@@ -122,6 +122,17 @@ int main(){
  tgEnqueue(7,TG_TEST_PLAIN126,"during callback delay");tgTask();plain=job();assert(plain.op==TG_NOTIFY114);complete(plain,200);assert(!tgBusy);
  // Bounded polling burst: once two bot requests ran, send queued notification even when poll due.
  tgPending114=TgIncoming114{};tgBotBurst127=2;tgBotNext114=0;tgNext=0;tgEnqueue(7,TG_TEST_PLAIN126,"fairness");tgTask();plain=job();assert(plain.op==TG_NOTIFY114);complete(plain,200);
+ // Empty-poll reuse must yield to RAM pressure, OTA, settings, and urgent alerts.
+ tgPending114=TgIncoming114{};tgCount=0;tgNext=0;tgBotNext114=0;
+ tgTask();poll=job();tgSession=true;complete(poll,200);assert(tgSession);
+ tick+=2000;tgTask();poll=job();assert(tgSession);complete(poll,200);
+ freeHeap125=77000;tick+=250;tgTask();assert(!tgSession);freeHeap125=100000;
+ tick+=1750;tgTask();poll=job();tgSession=true;complete(poll,200);tgTask(false);assert(!tgSession);
+ tick+=2000;tgTask();poll=job();tgSession=true;complete(poll,200);++tgGeneration;tgTask();assert(!tgSession);
+ tick+=1000;tgTask();poll=job();tgSession=true;complete(poll,200);tgEnqueue(1,1,"priority");tgTask();
+ alarm=job();assert(!tgSession&&alarm.op==TG_NOTIFY114);complete(alarm,200);
+ tick+=2000;tgTask();poll=job();tgSession=true;complete(poll,200);tick+=3001;tgTask();
+ poll=job();assert(!tgSession);tgSession=true;++tgGeneration;complete(poll,200);assert(!tgSession);
  puts("PASS: scheduler adaptive polling, independent retries, alarm priority, callback, no duplicate on failed edit, flood wait, stale generation, RAM, timezone layout and gateway isolation");}
 '''
 with tempfile.TemporaryDirectory() as d:
@@ -147,7 +158,8 @@ static constexpr unsigned TG_MIN_HEAP=65000,TG_MIN_BLOCK=28000;static const int 
 class WiFiClientSecure{public:void setCACert(const char* p){assert(!strcmp(p,"CA"));}void setHandshakeTimeout(unsigned n){assert(n==15);}int lastError(char*,size_t){return -42;}};
 static struct {template<class... A>void printf(const char*,A...){}} Serial;
 static String lastUrl,lastBody,response;static int responseCode=200;static bool transportError=false;static unsigned calls=0;
-class HTTPClient{public:void setReuse(bool enabled){assert(enabled);}bool setURL(const String& path){lastUrl=path;return true;}void setConnectTimeout(int n){assert(n==8000);}void setTimeout(int n){assert(n==12000);}bool begin(WiFiClientSecure&,const String& url){lastUrl=url;++calls;return true;}void addHeader(const char*,const char*){}int POST(const String& body){lastBody=body;return responseCode;}int writeToStream(Stream* sink){if(transportError)return -1;size_t n=sink->write((const uint8_t*)response.data(),response.size());return n==response.size()?(int)n:-1;}void end(){}};
+static bool connected=true;
+class HTTPClient{public:bool connected(){return ::connected;}void setReuse(bool enabled){assert(enabled);}bool setURL(const String& path){lastUrl=path;return true;}void setConnectTimeout(int n){assert(n==8000);}void setTimeout(int n){assert(n==12000);}bool begin(WiFiClientSecure&,const String& url){lastUrl=url;++calls;return true;}void addHeader(const char*,const char*){}int POST(const String& body){lastBody=body;return responseCode;}int writeToStream(Stream* sink){if(transportError)return -1;size_t n=sink->write((const uint8_t*)response.data(),response.size());return n==response.size()?(int)n:-1;}void end(){}};
 '''
 code=mock2+header+jobdef+transport+r'''
 int main(){TgJob job={};strcpy(job.chat,"1234567890123");strcpy(job.token,"1:test");strcpy(job.text,"hello \"world\"\nline");job.command=TG_CMD_TEMP;int tls=0;
@@ -160,6 +172,29 @@ int main(){TgJob job={};strcpy(job.chat,"1234567890123");strcpy(job.token,"1:tes
  job.op=TG_POLL114;
  {TgBody114 b;response=std::string(9000,'x');assert(tgBotHttp114(job,"getUpdates","{}",&b,tls)==200&&b.overflow&&strlen(b.text())==8192);}
  {TgBody114 b;transportError=true;assert(tgBotHttp114(job,"getUpdates","{}",&b,tls)==-2);transportError=false;}
+ // Empty polls stay inline. Chunked updates preserve the prefix when growing.
+ {TgBody114 data;const uint8_t bytes[65]={1};heap=8000;
+  assert(data.write(bytes,64)==64&&!data.noMemory&&data.text()[64]==0);
+  assert(!data.write(bytes,1)&&data.noMemory&&!data.overflow);heap=100000;}
+ {TgBody114 data;std::string prefix(64,'x'),tail(8128,'y');
+  assert(data.write((const uint8_t*)prefix.data(),64)==64);
+  assert(data.write((const uint8_t*)tail.data(),8128)==8128);
+  assert(!data.overflow&&data.text()==prefix+tail);
+  assert(!data.write('z')&&data.overflow&&strlen(data.text())==8192);}
+ // Real worker release policy with a simulated HTTP/1.1 server.
+ response=R"({"ok":true,"result":[]})";opened=calls;
+ for(int i=1;i<=30;++i){
+  TgBody114 b;TgIncoming114 in;
+  assert(tgBotHttp114(job,"getUpdates","{}",&b,tls)==200);
+  assert(tgParseUpdate114(b.text(),job.chat,1760000000,in)&&!in.update);
+  tgFinishBotHttp(job,200,in);assert(bool(tgSession)==(i%15!=0));
+ }
+ assert(calls==opened+2);
+ {TgBody114 b;assert(tgBotHttp114(job,"getUpdates","{}",&b,tls)==200);}
+ connected=false;opened=calls;
+ {TgBody114 b;assert(tgBotHttp114(job,"getUpdates","{}",&b,tls)==200);}
+ assert(calls==opened+1);connected=true;
+ tgFinishBotHttp(job,-2,TgIncoming114{});assert(!tgSession);
  unsigned before=calls;heap=40000;assert(tgPanelHttp114(job,tls)==TG_RAM_WAIT117&&calls==before);
  puts("PASS: actual HTTP payload builder, current-page refresh, ACK, unchanged/deleted message, bounded stream and RAM guard");}
 '''
