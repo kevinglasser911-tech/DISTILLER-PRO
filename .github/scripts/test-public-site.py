@@ -14,7 +14,7 @@ with sync_playwright() as p:
         page.set_content(html,wait_until='domcontentloaded')
         page.wait_for_timeout(500)
         assert page.locator('.demo-ribbon').is_visible()
-        assert 'V1.1.35' in page.locator('.demo-ribbon').inner_text()
+        assert 'V1.1.36' in page.locator('.demo-ribbon').inner_text()
         assert page.evaluate('document.documentElement.scrollWidth')<=width+2
         page.locator('#demoScenario').select_option('warning')
         assert page.evaluate("demoSensors()[0].temperature")>80
@@ -27,13 +27,13 @@ with sync_playwright() as p:
         assert page.locator('#haRepo30').input_value().endswith('/DISTILLER-PRO-HA')
         data=page.evaluate("fetch('/api/ha/local/config').then(r=>r.json())")
         assert data=={'enabled':False,'connected':False}
-        assert page.evaluate("fetch('/api/ota/online',{method:'POST',body:new URLSearchParams({action:'check'})}).then(r=>r.json()).then(d=>d.latestVersion)")=='V1.1.35-C3'
+        assert page.evaluate("fetch('/api/ota/online',{method:'POST',body:new URLSearchParams({action:'check'})}).then(r=>r.json()).then(d=>d.latestVersion)")=='V1.1.36-C3'
         assert page.evaluate("fetch('/api/ota/online',{method:'POST',body:new URLSearchParams({action:'install'})}).then(r=>r.status)")==403
         page.evaluate('showSetting(9)')
         page.locator('#onlineCheck').click()
         expect(page.locator('#onlineNotice')).to_contain_text('У вас актуальная версия',timeout=15000)
         assert page.locator('#onlineInstall').is_disabled()
-        assert page.locator('#onlineVersion').inner_text()=='V1.1.35-C3'
+        assert page.locator('#onlineVersion').inner_text()=='V1.1.36-C3'
         assert page.evaluate("fetch('https://example.com').then(r=>r.status)")==403
         assert not errors,errors
         assert not requests,requests

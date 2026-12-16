@@ -17,13 +17,20 @@ window.demoScenario=function(v){scenarioDemo=v;eventsDemo.unshift({s:500+demoEla
 window.fetch=async (url,o={})=>{
  const u=String(url),path=u.split('?')[0],post=(o.method||'GET').toUpperCase()!=='GET';
  const b=post?new URLSearchParams(o.body):new URLSearchParams();
- if(path==='https://kevinglasser911-tech.github.io/DISTILLER-PRO/ota/manifest.json')return replyDemo({schema:1,project:'DISTILLER PRO',board:'ESP32-C3',channel:'stable',version:'1.1.35',size:1900000,sha256:'a'.repeat(64),file:'DISTILLER-PRO-V1.1.35-C3.bin',changelog:'Демо: актуальная версия'});
+ if(path==='https://kevinglasser911-tech.github.io/DISTILLER-PRO/ota/manifest.json')return replyDemo({schema:1,project:'DISTILLER PRO',board:'ESP32-C3',channel:'stable',version:'1.1.36',size:1900000,sha256:'a'.repeat(64),file:'DISTILLER-PRO-V1.1.36-C3.bin',changelog:'Демо: актуальная версия'});
  if(!path.startsWith('/api/'))return replyDemo({ok:false,error:'Внешние запросы отключены'},403);
  switch(path){
- case '/api/status':return replyDemo({...demoStatus,cpuLoad:18+Math.round(4*Math.sin(demoElapsed()/7)),heapFree:116000,heapTotal:200000,wifiRssi:-58,panelIp:'192.0.2.10',uptime:500+demoElapsed(),mode:['ОЖИДАНИЕ','НАГРЕВ','РАБОТА','ЗАВЕРШЕНИЕ'][modeDemo]||'ОЖИДАНИЕ',firmwareVersion:'V1.1.35-C3',modeNumber:modeDemo,modeId:modeDemo,ssid:'Demo Wi-Fi',wifiSsid:'Demo Wi-Fi',ip:'192.0.2.10',staConnected:true,staIp:'192.0.2.10',sensors:demoSensors(),battery:batteryDemo});
- case '/api/web-version':return replyDemo({version:'V1.1.35'});
+ case '/api/status':return replyDemo({...demoStatus,clockEpoch:Math.floor(Date.now()/1000),clockSynced:true,cpuLoad:18+Math.round(4*Math.sin(demoElapsed()/7)),heapFree:116000,heapTotal:200000,wifiRssi:-58,panelIp:'192.0.2.10',uptime:500+demoElapsed(),mode:['ОЖИДАНИЕ','НАГРЕВ','РАБОТА','ЗАВЕРШЕНИЕ'][modeDemo]||'ОЖИДАНИЕ',firmwareVersion:'V1.1.36-C3',modeNumber:modeDemo,modeId:modeDemo,ssid:'Demo Wi-Fi',wifiSsid:'Demo Wi-Fi',ip:'192.0.2.10',staConnected:true,staIp:'192.0.2.10',sensors:demoSensors(),battery:batteryDemo});
+ case '/api/web-version':return replyDemo({version:'V1.1.36'});
  case '/api/wifi':if(!post)return replyDemo({ap:false,staConfigured:true,staConnected:true,staIp:'192.0.2.10',ssid:'Demo Wi-Fi',staGateway:'192.0.2.1',trial:false,result:'idle'});break;
- case '/api/history':return replyDemo({points:Array.from({length:60},(_,i)=>({s:i*30,t1:24.6+Math.sin(i/9)*1.3,t2:23.8+Math.cos(i/11)*.8,t3:22.4+Math.sin(i/12)*.4}))});
+ case '/api/history':{
+  const elapsed=demoElapsed(),start=Math.floor(elapsed/30);
+  const points=Array.from({length:60},(_,idx)=>{
+   const i=start+idx;
+   return {s:i*30,t1:24.6+Math.sin(i/9)*1.3,t2:23.8+Math.cos(i/11)*.8,t3:22.4+Math.sin(i/12)*.4};
+  });
+  return replyDemo({bootStart:0,historyNow:1770+elapsed,epochNow:Math.floor(Date.now()/1000),points});
+ }
  case '/api/events':return replyDemo({uptime:500+demoElapsed(),events:eventsDemo});
  case '/api/events/clear':eventsDemo=[];return replyDemo({ok:true,persistent:false});
  case '/api/processes':return replyDemo({records:[]});
@@ -36,12 +43,12 @@ window.fetch=async (url,o={})=>{
  case '/api/display/hardware':if(post){for(const k of ['model','tab','rotation','invert'])if(b.has(k))hardwareDemo[k]=Number(b.get(k));hardwareDemo.pending=true;}return replyDemo(hardwareDemo);
  case '/api/battery':if(!post)return replyDemo(batteryDemo);break;
  case '/api/personalization':if(post){for(const k of Object.keys(personalDemo))if(b.has(k))personalDemo[k]=k==='theme'?Number(b.get(k)):b.get(k);return replyDemo({ok:true});}return replyDemo(personalDemo);
- case '/api/ota/online':if(post&&b.get('action')!=='check')break;return replyDemo({installed:'V1.1.35-C3',latestVersion:'V1.1.35-C3',version:'V1.1.35-C3',state:'current',available:false,busy:false,auto:false,releases:[],bootId:1,message:'Демо: установлена актуальная версия'});
- case '/api/ota':if(!post)return replyDemo({version:'V1.1.35-C3',busy:false,bootId:1,idle:true,capacity:1966080,powerOk:true,powerFresh:true,storageReady:true});break;
+ case '/api/ota/online':if(post&&b.get('action')!=='check')break;return replyDemo({installed:'V1.1.36-C3',latestVersion:'V1.1.36-C3',version:'V1.1.36-C3',state:'current',available:false,busy:false,auto:false,releases:[],bootId:1,message:'Демо: установлена актуальная версия'});
+ case '/api/ota':if(!post)return replyDemo({version:'V1.1.36-C3',busy:false,bootId:1,idle:true,capacity:1966080,powerOk:true,powerFresh:true,storageReady:true});break;
  case '/api/process/mode':if(post){modeDemo=Number(b.get('mode'))||0;return replyDemo({ok:true});}break;
  case '/api/appearance':case '/api/dashboard':case '/api/history/storage':return baseDemo(u,o);
  case '/api/ha/local/config':if(post){haDemo={enabled:b.get('action')==='enable',connected:false};return replyDemo({ok:true,key:haDemo.enabled?'00000000000000000000000000000000':''});}return replyDemo(haDemo);
- case '/api/ha/local/state':return replyDemo({schema:1,id:'000000000000',names:[settingsDemo.name1,settingsDemo.name2,settingsDemo.name3],state:{firmware:'V1.1.35-C3'}});
+ case '/api/ha/local/state':return replyDemo({schema:1,id:'000000000000',names:[settingsDemo.name1,settingsDemo.name2,settingsDemo.name3],state:{firmware:'V1.1.36-C3'}});
  }
  return replyDemo({ok:false,error:'В демо-режиме эта операция недоступна. Реальное оборудование не подключено.'},403);
 };
