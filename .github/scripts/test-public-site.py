@@ -48,16 +48,16 @@ with sync_playwright() as p:
         elif 'installer.js' in url:
             route.fulfill(status=200,content_type='application/javascript',body=(root/'docs/install/installer.js').read_text())
         elif 'versions.json' in url:
-            versions=[{'tag':f'V{v}','version':v,'size':4194304,'sha256':c*64,'manifest':f'firmware/V{v}/manifest.json','bin':f'firmware/V{v}/DISTILLER_Pro.factory.bin'} for v,c in [('1.1.28','a'),('1.1.34','b')]]
+            versions=[{'tag':f'V{v}','version':v,'size':4194304,'sha256':c*64,'manifest':f'firmware/V{v}/manifest.json','bin':f'firmware/V{v}/DISTILLER_Pro.factory.bin'} for v,c in [('1.1.28','a'),('1.1.36','b')]]
             route.fulfill(status=200,content_type='application/json',body=json.dumps({'versions':versions}))
         else:
             route.fulfill(status=200,body='')
     page.route('https://installer.test/**',installer_route)
     page.route('https://unpkg.com/**',lambda route:route.fulfill(status=200,content_type='application/javascript',body="customElements.define('esp-web-install-button',class extends HTMLElement{});"))
     page.goto('https://installer.test/')
-    page.wait_for_function("document.getElementById('versions').value==='V1.1.34'")
-    assert page.locator('#factory').get_attribute('href')=='firmware/V1.1.34/DISTILLER_Pro.factory.bin'
-    assert page.locator('#installer').get_attribute('manifest')=='firmware/V1.1.34/manifest.json'
+    page.wait_for_function("document.getElementById('versions').value==='V1.1.36'")
+    assert page.locator('#factory').get_attribute('href')=='firmware/V1.1.36/DISTILLER_Pro.factory.bin'
+    assert page.locator('#installer').get_attribute('manifest')=='firmware/V1.1.36/manifest.json'
     assert page.locator('#installer').is_hidden()
-    print('PASS: installer numeric version sorting, V1.1.34 manifest and full BIN, confirmation guard')
+    print('PASS: installer numeric version sorting, V1.1.36 manifest and full BIN, confirmation guard')
     browser.close()

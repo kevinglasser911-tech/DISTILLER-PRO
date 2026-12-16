@@ -16,7 +16,7 @@ with sync_playwright() as pw:
   p.wait_for_function('onlineCapacity131>0&&!apiPending')
   assert p.locator('#onlineRepoEdit,#onlineRepoInput,#onlineRepoReset').count()==0
   p.evaluate("()=> $('onlineCheck').onclick()")
-  assert p.locator('#onlineFullNotes').get_attribute('href')=='https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/tag/V1.1.34'
+  assert p.locator('#onlineFullNotes').get_attribute('href')=='https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/tag/V1.1.36'
   for file in ['../bad.bin','https://example.invalid/firmware.bin','DISTILLER-PRO-V1.1.32-C3.bin']:
    p.evaluate("async file=>{remote.file=file;await $('onlineCheck').onclick()}",file)
    assert p.locator('#onlineInstall').is_disabled()

@@ -19,13 +19,15 @@
 
 </div>
 
-## V1.1.34 — Стабильность и удобство
+## V1.1.36 — Экран TFT и время на графиках
 
-Тревоги видны прямо в меню TFT. Настройки каналов защищены от перезаписи устаревшим черновиком. Веб-панель отличает краткий пропуск измерения от потери датчика и предупреждает, если история недоступна.
+На TFT 320×240 под часами виден IP-адрес, рядом отображаются Wi-Fi и заряд. В веб-панели наведите указатель на график или коснитесь линии, чтобы увидеть время измерения и температуру. Бот Telegram реже открывает новое соединение при опросе.
 
-[Что изменилось и как обновить контроллер](RELEASE_V1.1.34.md) · [Последний стабильный OTA BIN](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/latest/download/DISTILLER_Pro.ino.bin) · [Полный USB BIN](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/latest/download/DISTILLER_Pro.factory.bin) · [Home Assistant 0.2.2](https://github.com/kevinglasser911-tech/DISTILLER-PRO-HA/releases/tag/v0.2.2)
+<img src="docs/images/tft-v136.png" width="400" alt="Предпросмотр экрана 320×240 с часами и примером адреса">
 
-На телефоне откройте «Настройки → Главная и графики». В разделе «Главный экран веб-панели» выберите список или две колонки, а в «Вид карточек температуры» включите шкалу и подписи порогов. На TFT поиск датчиков находится в «Датчиках», IP-адрес в «Сети», версия и диагностика в «Системе».
+[Что изменилось и как обновить контроллер](RELEASE_V1.1.36.md) · [Последний стабильный OTA BIN](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/latest/download/DISTILLER_Pro.ino.bin) · [Полный USB BIN](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/latest/download/DISTILLER_Pro.factory.bin) · [Home Assistant 0.2.2](https://github.com/kevinglasser911-tech/DISTILLER-PRO-HA/releases/tag/v0.2.2)
+
+**Уже установлена тестовая V1.1.36?** У стабильной сборки тот же номер. Откройте «Настройки → Система → Обновление → Установка из файла (.bin)» и выберите стабильный `DISTILLER_Pro.ino.bin`.
 
 ## Возможности
 
@@ -63,7 +65,7 @@
 
 Откройте «Настройки → Датчики и процесс» и выберите нужный канал. Общая калибровка и назначение датчиков доступны ниже.
 
-<img src="docs/images/channels.png" alt="Настройки каналов в V1.1.34" width="390">
+<img src="docs/images/channels.png" alt="Настройки каналов в V1.1.36" width="390">
 
 </details>
 

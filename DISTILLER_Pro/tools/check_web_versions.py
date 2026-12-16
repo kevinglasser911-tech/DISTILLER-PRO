@@ -20,6 +20,7 @@ assert b'System notification' not in raw
 print('PASS: V1.1.36, GZIP-only, all bytes and SHA256 match')
 
 assert b'V1.1.28-beta.1' not in raw and b'Beta \xc2\xb7' not in raw
-assert 'Тест · V1.1.36'.encode() in raw
+assert 'Stable · V1.1.36'.encode() in raw
 assert '#define DISTILLER_FIRMWARE_VERSION "V1.1.36-C3"' in (root/'DISTILLER_Pro.ino').read_text()
 assert 'X-Web-UI-Version: V1.1.36' in (root/'DISTILLER_Pro.ino').read_text()
+assert 'Тестовая сборка'.encode() not in raw and 'Стабильная V1.1.36'.encode() in raw

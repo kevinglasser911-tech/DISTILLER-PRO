@@ -499,13 +499,13 @@ static esp_err_t storageTheme118(nvs_handle_t h,uint8_t next){
 static bool finishEepromBatch(){eepromBatch=false;return persistEeprom();}
 static bool checkEepromWrite(uint32_t before){if(before==settingsWriteFailures)return true;webServer.send(500,"application/json; charset=utf-8","{\"ok\":false,\"error\":\"Ошибка записи Flash: значения в RAM могли измениться, проверьте настройки и повторите сохранение\"}");return false;}
 
-static char customTitle[49]="DISTILLER PRO", customSubtitle[65]="Тест", customBuild[33]="", customVersion[25]="";
+static char customTitle[49]="DISTILLER PRO", customSubtitle[65]="Stable", customBuild[33]="", customVersion[25]="";
 static uint8_t webTheme=0;
 static bool titleChanged=true;
 static void loadPersonalization(){
   Preferences p; if(!p.begin("dp25-ui",true))return;
   p.getString("title","DISTILLER PRO").toCharArray(customTitle,sizeof(customTitle));
-  p.getString("subtitle","Тест").toCharArray(customSubtitle,sizeof(customSubtitle));
+  p.getString("subtitle","Stable").toCharArray(customSubtitle,sizeof(customSubtitle));
   p.getString("build","").toCharArray(customBuild,sizeof(customBuild));
   p.getString("version","").toCharArray(customVersion,sizeof(customVersion));
   webTheme=p.getUChar("theme",0); if(webTheme>7)webTheme=0; p.end();
