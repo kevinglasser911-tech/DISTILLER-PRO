@@ -88,7 +88,7 @@ static void healthCpuSample(){}
 static int healthCpuValue(){return -1;}
 #endif
 
-#define DISTILLER_FIRMWARE_VERSION "V1.1.34-C3"
+#define DISTILLER_FIRMWARE_VERSION "V1.1.35-C3"
 #define DISTILLER_DEVICE_MODEL "ESP32-C3 Super Mini"
 
 // ESP32-C3 Super Mini: explicit GPIO mapping; avoid boot straps 2/8/9.
@@ -499,13 +499,13 @@ static esp_err_t storageTheme118(nvs_handle_t h,uint8_t next){
 static bool finishEepromBatch(){eepromBatch=false;return persistEeprom();}
 static bool checkEepromWrite(uint32_t before){if(before==settingsWriteFailures)return true;webServer.send(500,"application/json; charset=utf-8","{\"ok\":false,\"error\":\"Ошибка записи Flash: значения в RAM могли измениться, проверьте настройки и повторите сохранение\"}");return false;}
 
-static char customTitle[49]="DISTILLER PRO", customSubtitle[65]="Stable", customBuild[33]="", customVersion[25]="";
+static char customTitle[49]="DISTILLER PRO", customSubtitle[65]="Тест", customBuild[33]="", customVersion[25]="";
 static uint8_t webTheme=0;
 static bool titleChanged=true;
 static void loadPersonalization(){
   Preferences p; if(!p.begin("dp25-ui",true))return;
   p.getString("title","DISTILLER PRO").toCharArray(customTitle,sizeof(customTitle));
-  p.getString("subtitle","Stable").toCharArray(customSubtitle,sizeof(customSubtitle));
+  p.getString("subtitle","Тест").toCharArray(customSubtitle,sizeof(customSubtitle));
   p.getString("build","").toCharArray(customBuild,sizeof(customBuild));
   p.getString("version","").toCharArray(customVersion,sizeof(customVersion));
   webTheme=p.getUChar("theme",0); if(webTheme>7)webTheme=0; p.end();
@@ -3714,9 +3714,9 @@ static void uiBegin282(){
   slot->bodyLen=!slot->cached?sizeof(DISTILLER_PRO_WEB_PAGE_GZIP):0;
   int n;
   if(slot->cached){
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.34\r\n\r\n",DISTILLER_WEB_ETAG);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.35\r\n\r\n",DISTILLER_WEB_ETAG);
   }else{
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.34\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.35\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
   }
   if(n<=0||size_t(n)>=sizeof(slot->header)){slot->client=WiFiClient();return;}
   slot->headerLen=size_t(n);slot->cursor.begin(millis());slot->active=true;
@@ -4225,7 +4225,7 @@ void setup() {
   const esp_reset_reason_t reset=esp_reset_reason();
   const bool crash=reset==ESP_RST_PANIC||reset==ESP_RST_INT_WDT||reset==ESP_RST_TASK_WDT||reset==ESP_RST_WDT;
   const uint32_t previousStage=(bootTraceMagic==BOOT_TRACE_MAGIC)?bootTraceStage:0;previousStage117=previousStage;resetCode117=(uint8_t)reset;recordBoot117(resetCode117,previousStage);
-  Serial.printf("DISTILLER PRO V1.1.34 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
+  Serial.printf("DISTILLER PRO V1.1.35 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
   bootStage(1,"AP only");
   const bool radioOnly=reset==ESP_RST_SW && radioTestRequest==RADIO_TEST_MAGIC;
   radioTestRequest=0;

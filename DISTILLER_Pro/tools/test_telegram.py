@@ -42,6 +42,12 @@ with sync_playwright() as pw:
   p.evaluate("tgData={...tgData,mode:1,chat:'1234567890123',botConfigured:false,botEnabled:false,botCode:0,state:'ready',testState:'idle'};tgDirty=false;tgRefresh(true)");p.wait_for_function("!tgPolling&&$('tgMenu').disabled&&!$('tgTest').disabled");assert not p.locator('#tgBot127').is_checked();assert 'Меню выключено' in p.locator('#tgBotStatus114').inner_text();p.locator('#tgBot127').check();p.locator('#tgSave').click();p.wait_for_function("!tgSaving&&!tgPolling&&tgData.botEnabled");p.evaluate("tgData.botCode=200;tgRefresh(false)");p.wait_for_function("!tgPolling&&!$('tgMenu').hidden&&$('tgTest').textContent==='Тестовое сообщение'");assert 'на связи' in p.locator('#tgBotStatus114').inner_text();p.evaluate("tgData.botCode=409;tgRefresh(false)");p.wait_for_function("!tgPolling&&$('tgBotStatus114').textContent.includes('webhook')");p.evaluate("tgData.botCode=200;tgData.testState='idle';tgRefresh(false)");p.wait_for_function("!tgPolling&&!$('tgMenu').disabled");p.locator('#tgMenu').click();p.wait_for_function("window.testAction==='menu'&&!tgPolling");p.evaluate("tgData.testState='sent';tgRefresh(false)");p.wait_for_function("!tgPolling&&$('tgTestResult').textContent.includes('Меню отправлено')");
   for bit in range(7):
    row=p.locator('.tgTestRow126').nth(bit);assert row.locator('.tgFlag').count()==1 and row.locator('.tgTestKind126').count()==1;row.locator('.tgFlag').uncheck();row.locator('.tgTestKind126').click();p.wait_for_function(f"window.testAction==='{bit}'&&!tgPolling");p.evaluate("tgData.testState='sent';tgRefresh(false)");p.wait_for_function("!tgPolling&&!tgPending126");assert 'Тест доставлен' in row.locator('.tgRowStatus128').inner_text();
-  assert not p.locator('#tgRefresh').count();
+  assert not p.locator('#tgRefresh').count()
+  p.evaluate("Object.assign(tgData,{botEnabled:true,pollOk:30,pollReused:28,pollMs:120});tgRefresh(false)")
+  p.wait_for_function("!tgPolling&&$('tgReuse').textContent.includes('28 из 30')")
+  p.locator('#tgStats').evaluate("e=>e.parentElement.open=true")
+  assert p.locator('#tgReuse').is_visible() and '120 мс' in p.locator('#tgReuse').inner_text()
+  p.evaluate("tgData.botEnabled=false;tgRefresh(false)")
+  p.wait_for_function("!tgPolling&&$('tgReuse').hidden")
   assert p.evaluate('document.documentElement.scrollWidth')<=w+1;assert not errors,errors;print('PASS:',w,'save error, saved credentials, test NTP/RAM, HTTP errors, auto refresh success');p.close()
  b.close()

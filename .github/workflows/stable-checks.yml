@@ -26,6 +26,14 @@ jobs:
         run: bash .github/scripts/install-stable-toolchain.sh
       - name: Compile and validate stable artifacts
         run: bash .github/scripts/build-stable.sh
+      - name: Scan manually requested firmware before sharing
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam
+          clamscan --infected build/DISTILLER_Pro.ino.bin build/DISTILLER_Pro.factory.bin
       - uses: actions/upload-artifact@v4
         with:
           name: DISTILLER-PRO-stable-check-${{ github.sha }}

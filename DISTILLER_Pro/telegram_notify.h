@@ -35,13 +35,15 @@ static bool tgBusy=false;
 static std::atomic<bool> tgDone117{false},tgWants117{false};
 enum TgOp114 : uint8_t { TG_NOTIFY114, TG_POLL114, TG_PANEL114, TG_ACK114 };
 struct TgJob { uint32_t generation,id,offset,message; uint8_t mode,op,command; bool menu; char token[96],chat[24],text[1024],key[65],relayHost[128],callback[96]; };
-struct TgResult { uint32_t generation,id,duration,message; int code,tls; uint8_t probe,op,command; char ip[16]; TgIncoming114 incoming; };
+struct TgResult { uint32_t generation,id,duration,message; int code,tls; uint8_t probe,op,command; bool pollReused; char ip[16]; TgIncoming114 incoming; };
 static uint32_t tgBotGeneration114=UINT32_MAX,tgBotOffset114=0,tgBotNext114=0,tgFloodUntil114=0,tgBotActionAt114=0;
 static int tgBotCode114=0,tgBotTls128=0;
 static uint32_t tgBotLastMs128=0,tgBotMaxMs128=0;
 static uint8_t tgBotErrors128=0,tgBotLastOp128=TG_POLL114;
 static uint8_t tgBotBurst127=0;
 static uint32_t tgLastUpdate127=0;
+// Updated in loop() only. The worker reports one completed request via TgResult.
+static uint32_t tgPollOk=0,tgPollReused=0;
 static uint32_t tgSessionUntil=0,tgActiveUntil=0,tgStageMs[4]={};
 static uint32_t tgBotBackoff128(int code){
  if(code==200){tgBotErrors128=0;return tgActiveUntil?500UL:2000UL;}
@@ -97,7 +99,7 @@ static void tgObserve(const int8_t* states,const int8_t* oldStates,uint32_t now)
 }
 static bool tgValid(const String& v,size_t max,bool token){if(!v.length()||v.length()>=max)return false;for(unsigned i=0;i<v.length();i++){char c=v[i];if(token?!(isalnum((unsigned char)c)||c==':'||c=='_'||c=='-'):!(isalnum((unsigned char)c)||c=='_'||c=='-'))return false;}return true;}
 static void tgRoutes(){
- webServer.on("/api/telegram",HTTP_GET,[](){ snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/telegram");String j="{\"mode\":"+String(tg.mode)+",\"preferredMode\":"+String(tg.mode?tg.mode:tgPreferred122)+",\"botConfigured\":"+((tg.mask&TG_BOT_MASK127)?"true":"false")+",\"mask\":"+String(tg.mask&127)+",\"tokenSet\":"+(tg.token[0]?"true":"false")+",\"keySet\":"+(tg.key[0]?"true":"false")+",\"chat\":\""+jsonEscape(tg.chat)+"\",\"relayHost\":\""+jsonEscape(tg.relayHost)+"\",\"queued\":"+String(tgCount)+",\"sent\":"+String(tgSent)+",\"failed\":"+String(tgFailed)+",\"dropped\":"+String(tgDropped)+",\"maxMs\":"+String(tgMaxMs)+",\"lastCode\":"+String(tgLastCode)+",\"tlsCode\":"+String(tgLastTls)+",\"testId\":"+String(tgTestId)+",\"testChannel\":"+String(tgTestChannel126)+",\"testCode\":"+String(tgTestCode)+",\"testTls\":"+String(tgTestTls)+",\"probe\":"+String(tgLastProbe)+",\"testProbe\":"+String(tgTestProbe)+",\"resolvedIp\":\""+tgLastIp+"\",\"testIp\":\""+tgTestIp+"\",\"testState\":\""+tgTestState+"\",\"minHeap\":"+String(TG_START_HEAP)+",\"minBlock\":"+String(TG_MIN_BLOCK)+",\"freeHeap\":"+String(ESP.getFreeHeap())+",\"largestBlock\":"+String(ESP.getMaxAllocHeap())+",\"state\":\""+tgState+"\",\"botEnabled\":"+(tgBotEnabled127()?"true":"false")+",\"botCode\":"+String(tgBotCode114)+",\"utcQuarter\":"+String(tgZoneQuarter())+",\"botTls\":"+String(tgBotTls128)+",\"botLastMs\":"+String(tgBotLastMs128)+",\"pollMs\":"+String(tgStageMs[TG_POLL114])+",\"ackMs\":"+String(tgStageMs[TG_ACK114])+",\"panelMs\":"+String(tgStageMs[TG_PANEL114])+",\"botMaxMs\":"+String(tgBotMaxMs128)+",\"botOp\":"+String((tgBusy&&tgActiveOp114!=TG_NOTIFY114?tgActiveOp114:tgBotLastOp128))+",\"botBusy\":"+((tgBusy&&tgActiveOp114!=TG_NOTIFY114)?"true":"false")+"}";webServer.sendHeader("Cache-Control","no-store");webServer.send(200,"application/json",j);});
+ webServer.on("/api/telegram",HTTP_GET,[](){ snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/telegram");String j="{\"mode\":"+String(tg.mode)+",\"preferredMode\":"+String(tg.mode?tg.mode:tgPreferred122)+",\"botConfigured\":"+((tg.mask&TG_BOT_MASK127)?"true":"false")+",\"mask\":"+String(tg.mask&127)+",\"tokenSet\":"+(tg.token[0]?"true":"false")+",\"keySet\":"+(tg.key[0]?"true":"false")+",\"chat\":\""+jsonEscape(tg.chat)+"\",\"relayHost\":\""+jsonEscape(tg.relayHost)+"\",\"queued\":"+String(tgCount)+",\"sent\":"+String(tgSent)+",\"failed\":"+String(tgFailed)+",\"dropped\":"+String(tgDropped)+",\"maxMs\":"+String(tgMaxMs)+",\"lastCode\":"+String(tgLastCode)+",\"tlsCode\":"+String(tgLastTls)+",\"testId\":"+String(tgTestId)+",\"testChannel\":"+String(tgTestChannel126)+",\"testCode\":"+String(tgTestCode)+",\"testTls\":"+String(tgTestTls)+",\"probe\":"+String(tgLastProbe)+",\"testProbe\":"+String(tgTestProbe)+",\"resolvedIp\":\""+tgLastIp+"\",\"testIp\":\""+tgTestIp+"\",\"testState\":\""+tgTestState+"\",\"minHeap\":"+String(TG_START_HEAP)+",\"minBlock\":"+String(TG_MIN_BLOCK)+",\"freeHeap\":"+String(ESP.getFreeHeap())+",\"largestBlock\":"+String(ESP.getMaxAllocHeap())+",\"state\":\""+tgState+"\",\"botEnabled\":"+(tgBotEnabled127()?"true":"false")+",\"botCode\":"+String(tgBotCode114)+",\"utcQuarter\":"+String(tgZoneQuarter())+",\"botTls\":"+String(tgBotTls128)+",\"pollOk\":"+String(tgPollOk)+",\"pollReused\":"+String(tgPollReused)+",\"botLastMs\":"+String(tgBotLastMs128)+",\"pollMs\":"+String(tgStageMs[TG_POLL114])+",\"ackMs\":"+String(tgStageMs[TG_ACK114])+",\"panelMs\":"+String(tgStageMs[TG_PANEL114])+",\"botMaxMs\":"+String(tgBotMaxMs128)+",\"botOp\":"+String((tgBusy&&tgActiveOp114!=TG_NOTIFY114?tgActiveOp114:tgBotLastOp128))+",\"botBusy\":"+((tgBusy&&tgActiveOp114!=TG_NOTIFY114)?"true":"false")+"}";webServer.sendHeader("Cache-Control","no-store");webServer.send(200,"application/json",j);});
  webServer.on("/api/telegram",HTTP_POST,[](){ snprintf(loopCurrentHttpUri,sizeof(loopCurrentHttpUri),"%s","/api/telegram");if(!requireUiRequest())return;if(!webServer.hasArg("mode")||!webServer.hasArg("mask")){webServer.send(400,"application/json","{\"ok\":false,\"error\":\"Неполная форма\"}");return;}String mode=webServer.arg("mode"),mask=webServer.arg("mask"),token=webServer.arg("token"),chat=webServer.arg("chat"),key=webServer.arg("key"),host=webServer.arg("relayHost");token.trim();chat.trim();key.trim();host.trim();TgSettings next=tg;next.mode=mode.toInt();next.mask=(mask.toInt()&127)|(tg.mask&TG_BOT_MASK127);if(webServer.hasArg("bot")){if(webServer.arg("bot")=="1")next.mask|=TG_BOT_MASK127;else next.mask&=127;}
  if(webServer.hasArg("utcQuarter")){String zone=webServer.arg("utcQuarter");int q=zone.toInt();if(zone!=String(q)||q< -48||q>56){webServer.send(400,"application/json","{\"ok\":false,\"error\":\"Некорректный часовой пояс\"}");return;}next.zoneTag=(uint8_t)(q+176);}
  if((mode!="0"&&mode!="1"&&mode!="2"&&mode!="3")||(host.length()&&!tgHostValid(host.c_str()))||(token.length()&&!tgValid(token,sizeof(next.token),true))||(key.length()&&(!tgValid(key,sizeof(next.key),false)||key.length()<16))||(chat.length()&&!tgValid(chat,sizeof(next.chat),false))){webServer.send(400,"application/json","{\"ok\":false,\"error\":\"Некорректные данные\"}");return;}
@@ -205,10 +207,11 @@ struct TgSession {
 };
 static std::unique_ptr<TgSession> tgSession;
 static void tgCloseSession(){tgSession.reset();}
-static int tgBotHttp114(const TgJob& job,const char* method,const String& body,TgBody114* reply,int& tls){
+static int tgBotHttp114(const TgJob& job,const char* method,const String& body,TgBody114* reply,int& tls,bool* reused=nullptr){
  if(ESP.getFreeHeap()<TG_MIN_HEAP||ESP.getMaxAllocHeap()<TG_MIN_BLOCK)return TG_RAM_WAIT117;
  if(tgSession&&!tgSession->http.connected())tgCloseSession();
  const bool reuse=bool(tgSession);
+ if(reused)*reused=reuse;
  if(!reuse)tgSession.reset(new(std::nothrow) TgSession);
  if(!tgSession)return TG_RAM_WAIT117;
  auto& client=tgSession->client;
@@ -261,12 +264,12 @@ static void tgWorker(void*) {
  TgJob job;
  {
   if(xQueueReceive(tgJobs,&job,0)!=pdTRUE){network117.release(NET_TG117);vTaskDelete(nullptr);return;}
-  uint32_t started=millis(); int code=-1,tls=0; uint8_t probe=0; char ipText[16]={}; TgIncoming114 incoming;
+  uint32_t started=millis(); int code=-1,tls=0; uint8_t probe=0; char ipText[16]={}; TgIncoming114 incoming; bool pollReused=false;
   if(ESP.getFreeHeap()<TG_MIN_HEAP||ESP.getMaxAllocHeap()<TG_MIN_BLOCK)code=TG_RAM_WAIT117;
   else if(job.op==TG_POLL114){
    TgBody114 reply;
    String body=String("{\"offset\":")+String(job.offset)+",\"limit\":1,\"timeout\":0,\"allowed_updates\":[\"message\",\"callback_query\"]}";
-   code=tgBotHttp114(job,"getUpdates",body,&reply,tls);
+   code=tgBotHttp114(job,"getUpdates",body,&reply,tls,&pollReused);
    if(code==200){if(reply.overflow){incoming.update=tgOversizedId114(reply.text());if(!incoming.update)code=-2;}else if(!tgParseUpdate114(reply.text(),job.chat,(uint64_t)time(nullptr),incoming))code=-2;}
   }else if(job.op==TG_ACK114)code=tgAckHttp114(job,tls);
   else if(job.op==TG_PANEL114||job.menu)code=tgPanelHttp114(job,tls);
@@ -292,7 +295,7 @@ static void tgWorker(void*) {
    }
   }
   tgFinishBotHttp(job,code,incoming);
-  TgResult result={};result.generation=job.generation;result.id=job.id;result.duration=millis()-started;result.code=code;result.tls=tls;result.probe=probe;result.op=job.op;result.message=job.message;result.command=job.command;result.incoming=incoming;
+  TgResult result={};result.pollReused=pollReused;result.generation=job.generation;result.id=job.id;result.duration=millis()-started;result.code=code;result.tls=tls;result.probe=probe;result.op=job.op;result.message=job.message;result.command=job.command;result.incoming=incoming;
   memcpy(result.ip,ipText,sizeof(result.ip));
   memset(&job,0,sizeof(job));
   network117.release(NET_TG117);
@@ -316,7 +319,7 @@ static void tgTask(bool allowStart=true){
  uint32_t* deadlines[]={&tgSessionUntil,&tgActiveUntil,&tgNext,&tgBotNext114,&tgFloodUntil114,&tgBotActionAt114,&tgRamRetry125,&tgRetryWorkerAt};
  for(auto deadline:deadlines)if(*deadline&&(int32_t)(now127-*deadline)>=0)*deadline=0;
  if(!tgBusy&&tgBotGeneration114!=tgGeneration)tgCloseSession();
- if(tgBotGeneration114!=tgGeneration){tgActiveUntil=0;memset(tgStageMs,0,sizeof(tgStageMs));tgBotGeneration114=tgGeneration;tgBotOffset114=0;tgBotBurst127=0;tgLastUpdate127=millis();tgBotNext114=millis()+1000UL;tgBotCode114=0;tgBotErrors128=0;tgBotTls128=0;tgBotLastMs128=0;tgBotMaxMs128=0;tgBotLastOp128=TG_POLL114;tgFloodUntil114=0;tgBotActionAt114=0;tgPanelRetries125=0;tgRamRetry125=0;tgPending114=TgIncoming114{};}
+ if(tgBotGeneration114!=tgGeneration){tgPollOk=tgPollReused=0;tgActiveUntil=0;memset(tgStageMs,0,sizeof(tgStageMs));tgBotGeneration114=tgGeneration;tgBotOffset114=0;tgBotBurst127=0;tgLastUpdate127=millis();tgBotNext114=millis()+1000UL;tgBotCode114=0;tgBotErrors128=0;tgBotTls128=0;tgBotLastMs128=0;tgBotMaxMs128=0;tgBotLastOp128=TG_POLL114;tgFloodUntil114=0;tgBotActionAt114=0;tgPanelRetries125=0;tgRamRetry125=0;tgPending114=TgIncoming114{};}
  static uint32_t lastSessionCheck=0;
  bool justFinished=false;
  TgResult r;
@@ -333,7 +336,10 @@ static void tgTask(bool allowStart=true){
    tgStageMs[r.op]=r.duration;
    if(r.op==TG_POLL114&&r.code==200&&r.incoming.command)tgActiveUntil=millis()+15000UL;
    tgBotNext114=millis()+tgBotBackoff128(r.code);
-   if(r.op==TG_POLL114&&r.code==200){if(r.incoming.update){tgBotOffset114=r.incoming.update+1;tgLastUpdate127=millis();}tgPending114=r.incoming;tgPanelRetries125=0;if(r.incoming.update&&!r.incoming.command)tgBotNext114=millis()+250UL;}
+   if(r.op==TG_POLL114&&r.code==200){
+    ++tgPollOk;
+    if(r.pollReused)++tgPollReused;
+    if(r.incoming.update){tgBotOffset114=r.incoming.update+1;tgLastUpdate127=millis();}tgPending114=r.incoming;tgPanelRetries125=0;if(r.incoming.update&&!r.incoming.command)tgBotNext114=millis()+250UL;}
    if(r.op==TG_ACK114&&(r.code==401||r.code==403))tgPending114=TgIncoming114{};
    // Retry edits (idempotent) on transient transport errors, and any panel request
    // rejected before delivery (RAM guard / HTTP 429). Never retry ambiguous new sends.
@@ -361,7 +367,7 @@ static void tgTask(bool allowStart=true){
  // session at the expense of an alert, OTA, or a different network owner.
  if(!tgBusy&&tgSession){
   if(!allowStart||!tgSessionUntil||!tgBotEnabled127()||ram117.limited||
-     (tgCount&&!tgPending114.command)||network117.owner()!=NET_NONE117||
+     tgCount||network117.owner()!=NET_NONE117||
      WiFi.status()!=WL_CONNECTED||wifiTrial||webWifiScanStarted)tgCloseSession();
   else if(justFinished||uint32_t(now127-lastSessionCheck)>=250U){
    // Avoid an extra heap walk on every iteration of loop().

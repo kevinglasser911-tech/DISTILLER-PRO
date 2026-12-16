@@ -132,7 +132,7 @@ int main(){
  tick+=1000;tgTask();poll=job();tgSession=true;complete(poll,200);tgEnqueue(1,1,"priority");tgTask();
  alarm=job();assert(!tgSession&&alarm.op==TG_NOTIFY114);complete(alarm,200);
  tick+=2000;tgTask();poll=job();tgSession=true;complete(poll,200);tick+=3001;tgTask();
- poll=job();assert(!tgSession);tgSession=true;++tgGeneration;complete(poll,200);assert(!tgSession);
+ poll=job();assert(!tgSession);tgSession=true;++tgGeneration;complete(poll,200);assert(!tgSession&&!tgPollOk&&!tgPollReused);
  puts("PASS: scheduler adaptive polling, independent retries, alarm priority, callback, no duplicate on failed edit, flood wait, stale generation, RAM, timezone layout and gateway isolation");}
 '''
 with tempfile.TemporaryDirectory() as d:
@@ -185,7 +185,9 @@ int main(){TgJob job={};strcpy(job.chat,"1234567890123");strcpy(job.token,"1:tes
  response=R"({"ok":true,"result":[]})";opened=calls;
  for(int i=1;i<=30;++i){
   TgBody114 b;TgIncoming114 in;
-  assert(tgBotHttp114(job,"getUpdates","{}",&b,tls)==200);
+  bool reused=false;
+  assert(tgBotHttp114(job,"getUpdates","{}",&b,tls,&reused)==200);
+  assert(reused==(i%15!=1));
   assert(tgParseUpdate114(b.text(),job.chat,1760000000,in)&&!in.update);
   tgFinishBotHttp(job,200,in);assert(bool(tgSession)==(i%15!=0));
  }
