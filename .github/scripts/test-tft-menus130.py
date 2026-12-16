@@ -16,8 +16,8 @@ with sync_playwright() as pw:
    assert page.locator('#'+tab).is_visible(),tab
    assert page.evaluate('document.documentElement.scrollWidth')<=width+2,(width,tab)
   page.evaluate("document.querySelector('.nav [data-page=settings]').click()")
-  categories=page.evaluate("categories.length")
-  for i in range(categories):
+  sections=page.evaluate("heads.length")
+  for i in range(sections):
    page.evaluate('(i)=>showSetting(i)',i)
    page.wait_for_timeout(35)
    assert page.evaluate('document.documentElement.scrollWidth')<=width+2,(width,i)

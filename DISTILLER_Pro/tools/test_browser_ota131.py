@@ -6,9 +6,9 @@ i=s.index('function parseBrowserManifest131(')
 j=s.index('function browserOtaControls131(',i)
 js=s[i:j]+r'''
 const assert=require('node:assert/strict');
-const m={schema:1,project:'DISTILLER PRO',board:'ESP32-C3',channel:'stable',version:'1.1.33',size:1900000,sha256:'a'.repeat(64),file:'DISTILLER-PRO-V1.1.33-C3.bin'};
-assert.equal(parseBrowserManifest131(m).version,'V1.1.33-C3');
-for(const change of [{board:'ESP8266'},{channel:'beta'},{file:'../factory.bin'},{file:'https://elsewhere.test/a.bin'},{sha256:''},{size:4194304},{version:'1.1.33-beta'},{schema:2}])assert.throws(()=>parseBrowserManifest131({...m,...change}));
+const m={schema:1,project:'DISTILLER PRO',board:'ESP32-C3',channel:'stable',version:'1.1.34',size:1900000,sha256:'a'.repeat(64),file:'DISTILLER-PRO-V1.1.34-C3.bin'};
+assert.equal(parseBrowserManifest131(m).version,'V1.1.34-C3');
+for(const change of [{board:'ESP8266'},{channel:'beta'},{file:'../factory.bin'},{file:'https://elsewhere.test/a.bin'},{sha256:''},{size:4194304},{version:'1.1.34-beta'},{schema:2}])assert.throws(()=>parseBrowserManifest131({...m,...change}));
 console.log('PASS: strict browser OTA manifest; wrong board, channel, path, digest and size rejected');
 '''
 with tempfile.TemporaryDirectory() as d:
