@@ -22,9 +22,9 @@ with sync_playwright() as pw:
         state=p.evaluate('''()=>{let calls=[];pollJobs118.clear();pollCursor118=0;for(const name of ['status','ota-active','network','history','events','telegram','archive','settings','ota-dashboard']){pollRegister118(name,1,()=>true,()=>calls.push(name));}onlineData={busy:true};for(let i=0;i<12;i++){for(const j of pollJobs118.values())j.due=0;pollTick118()}let busy=calls.slice();calls=[];onlineData={busy:false};window.tftStatus.otaRamActive=false;for(let i=0;i<18;i++){for(const j of pollJobs118.values())j.due=0;pollTick118()}return {busy,resumed:calls}}''')
         assert set(state['busy'])=={'status','ota-active'},state
         assert {'network','history','events','telegram','archive','settings'}<=set(state['resumed']),state
-        p.evaluate("onlineRender30({busy:true,state:'checking',phase:3,installed:'V1.1.21-C3',releases:[],message:'Подготовка'})")
+        p.evaluate("onlineRequest=true;onlineAbort131=new AbortController();browserOtaControls131()")
         assert not p.locator('#onlineCancel121').evaluate('e=>e.hidden')
-        p.evaluate("onlineRender30({busy:true,state:'downloading',phase:2,installed:'V1.1.21-C3',version:'V1.1.22-C3',releases:[],bytes:10,total:100})")
+        p.evaluate("onlineAbort131=null;onlineRequest=false;otaUploading=true;browserOtaControls131()")
         assert p.locator('#onlineCancel121').evaluate('e=>e.hidden')
         assert p.evaluate('document.documentElement.scrollWidth')<=w+1
         assert not errs,errs

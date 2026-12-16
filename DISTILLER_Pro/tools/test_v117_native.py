@@ -30,7 +30,7 @@ int main(){
 with tempfile.TemporaryDirectory() as d:
  p=Path(d)/'native.cpp';p.write_text(code);exe=p.with_suffix('');subprocess.run(['g++','-std=c++14','-pthread','-I',str(root),str(p),'-o',str(exe)],check=True);subprocess.run([str(exe)],check=True)
 assert 'network117.acquire(NET_TG117)' in tg and 'network117.release(NET_TG117)' in tg and 'tgDone117.store(true)' in tg
-assert 'haStopped117.store(true);vTaskDelete(nullptr)' in ha and 'NetLease117 lease(network117,NET_HA117)' in ha
+assert 'xTaskCreate' not in ha and 'NET_HA117' not in ha and 'haAuthorized30()' in ha
 assert 'network117.acquire(NET_OTA117)' in online and 'network117.release(NET_OTA117)' in online
 assert 'network117.acquire(NET_LOCAL117)' in ota and 'network117.release(NET_LOCAL117)' in ota
 assert 'checkpointExtraSave117(expected)' in r and 'checkpointExtraRead117(c->crc,e)' in r

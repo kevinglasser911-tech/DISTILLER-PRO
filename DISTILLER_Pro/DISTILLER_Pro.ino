@@ -88,7 +88,7 @@ static void healthCpuSample(){}
 static int healthCpuValue(){return -1;}
 #endif
 
-#define DISTILLER_FIRMWARE_VERSION "V1.1.33-C3"
+#define DISTILLER_FIRMWARE_VERSION "V1.1.34-C3"
 #define DISTILLER_DEVICE_MODEL "ESP32-C3 Super Mini"
 
 // ESP32-C3 Super Mini: explicit GPIO mapping; avoid boot straps 2/8/9.
@@ -400,7 +400,7 @@ unsigned long lastDisplay = 0;
 unsigned long shownTimerSecond = 0xFFFFFFFFUL;
 
 // ---------- СТРАНИЦЫ ----------
-enum Page { PAGE_MAIN, PAGE_MENU, PAGE_SUBMENU, PAGE_ALARM, PAGE_OFFSET, PAGE_MODE, PAGE_BATTERY, PAGE_DISPLAY, PAGE_CHANNEL_DETAIL, PAGE_DISPLAY_GROUP, PAGE_DISPLAY_CHOICE, PAGE_TIMER_RESET };
+enum Page { PAGE_MAIN, PAGE_MENU, PAGE_SUBMENU, PAGE_ALARM, PAGE_OFFSET, PAGE_MODE, PAGE_BATTERY, PAGE_DISPLAY, PAGE_CHANNEL_DETAIL, PAGE_DISPLAY_GROUP, PAGE_DISPLAY_CHOICE, PAGE_TIMER_RESET, PAGE_SYSTEM_INFO, PAGE_REBOOT };
 Page page = PAGE_MAIN;
 DeferredPagePaint deferredPaint = PAINT_NONE;
 uint8_t deferredRow = 0;
@@ -409,6 +409,9 @@ void queuePaint(DeferredPagePaint kind) { deferredPaint=kind; deferredRow=0; def
 
 int menuPosition = 0;
 int alarmChannel = 0;
+uint32_t tftDraftRevision=0;
+static bool menuScanPending=false;
+static bool scheduleTftRestart();
 int menuTop = 0;
 int submenuPosition = 0;
 int submenuTop = 0;
@@ -803,7 +806,12 @@ struct MenuRenderScope {
       menuRenderElapsedMs+=(uint32_t)(millis()-started);
   }
 };
+// Keep the editor and its draft visible. Only repaint the header when severity changes.
+static char menuTitle[64]={};
+static int menuAlertKey=-1;
 void drawScreenHeader(const char *title) {
+  snprintf(menuTitle,sizeof(menuTitle),"%s",title);
+  menuAlertKey=0;
   MenuRenderScope _menuPaint;
   // Завершаем предыдущую очередь: новый экран всегда начинает собственную отрисовку.
   deferredPaint=PAINT_NONE;
@@ -1471,6 +1479,8 @@ void drawUiIcon(uint8_t id,int x,int y,uint16_t c) {
     tft.drawFastVLine(x,y+7,3,c);break;
   case 5: tft.drawRoundRect(x-11,y-7,20,14,3,c);tft.fillRect(x+9,y-3,3,6,c);
     tft.fillRoundRect(x-8,y-4,11,8,2,c);break;
+  case 7: tft.fillCircle(x,y+6,2,c);
+    for(int r=4;r<=10;r+=3){tft.drawLine(x-r,y+6-r/2,x,y+6-r,c);tft.drawLine(x,y+6-r,x+r,y+6-r/2,c);}break;
   case 6: tft.drawCircle(x,y,9,c);tft.drawFastHLine(x-4,y,8,c);
     tft.drawLine(x,y-4,x-4,y,c);tft.drawLine(x,y+4,x-4,y,c);break;
   }
@@ -1767,13 +1777,33 @@ void updateProcessTimer(){
   else if(!shouldRun&&processTimerRunning){processElapsed+=now-processStarted;processTimerRunning=false;shownTimerSecond=0xFFFFFFFFUL;}
 }
 // Главное меню: единый вертикальный список, управляемый энкодером.
-#define MENU_COUNT 6
+static void refreshMenuAlert(){
+  if(page==PAGE_MAIN || screenBlanked)return;
+  uint8_t level=0,channel=0;
+  for(uint8_t i=0;i<3;i++){
+    uint8_t state=channelUiState(i);
+    uint8_t priority=state==3?3:(state==4||state==0)?2:state==2?1:0;
+    if(priority>level){level=priority;channel=i+1;}
+  }
+  bool battery=batteryCritical();
+  int key=(level<<4)|(channel<<1)|battery;
+  if(key==menuAlertKey)return;
+  menuAlertKey=key;
+  uint16_t bg=key?(level==3||battery?0xB104:0x9340):uiHeader();
+  tft.fillRect(0,0,242,35,bg);
+  char title[64];
+  if(level)snprintf(title,sizeof(title),"%s %u%s",level==3?"АВАРИЯ":level==2?"СБОЙ ДАТЧИКА":"ПОРОГ",
+    (unsigned)channel,battery?" АКБ!":"");
+  else snprintf(title,sizeof(title),"%s",battery?"КРИТИЧЕСКИЙ ЗАРЯД":menuTitle);
+  uiLabel(12,25,224,title,key?0xffff:uiText(),bg);
+}
+#define MENU_COUNT 7
 #define SUBMENU_VISIBLE 5
-const char *menuShortLabels[MENU_COUNT]={"НА ГЛАВНУЮ","ДАТЧИКИ","ПРОЦЕСС","СИСТЕМА","ДИСПЛЕЙ","ПИТАНИЕ"};
-const char *menuDescriptions[MENU_COUNT]={"Мониторинг","Каналы и пороги","Режим и время","Сеть и поиск","Вид экрана","Аккумулятор"};
-const char *submenuChannelLabels[3]={"КАНАЛ 1","КАНАЛ 2","КАНАЛ 3"};
+const char *menuShortLabels[MENU_COUNT]={"НА ГЛАВНУЮ","ДАТЧИКИ","ПРОЦЕСС","СЕТЬ","ДИСПЛЕЙ","АККУМУЛЯТОР","СИСТЕМА"};
+const char *menuDescriptions[MENU_COUNT]={"Мониторинг","Каналы и пороги","Режим и время","Wi-Fi","Вид экрана","Заряд",DISTILLER_FIRMWARE_VERSION};
 const char *processLabels[3]={"РЕЖИМ АППАРАТА","СБРОС ТАЙМЕРА","НАЗАД"};
-const char *systemLabels[3]={"ТОЧКА WI-FI","ПОИСК ДАТЧИКОВ","НАЗАД"};
+const char *networkLabels[4]={"ДОМАШНЯЯ СЕТЬ","ТОЧКА ДОСТУПА","IP-АДРЕС","НАЗАД"};
+const char *systemLabels[4]={"ВЕРСИЯ ПРОШИВКИ","ДИАГНОСТИКА","ПЕРЕЗАГРУЗКА","НАЗАД"};
 void drawMenuIndex(){
   tft.fillRect(244,4,73,28,uiHeader());
   char index[14];snprintf(index,sizeof(index),"%u / %u",(unsigned)(menuPosition+1),(unsigned)MENU_COUNT);
@@ -1782,26 +1812,26 @@ void drawMenuIndex(){
 void drawMenuRow(uint8_t index,bool selected){
   MenuRenderScope _menuPaint;
   if(index>=MENU_COUNT)return;
-  const int y=39+index*28;
+  const int y=39+index*24;
   const uint16_t bg=selected?uiSelected():uiPanel();
-  tft.fillRoundRect(10,y,300,26,6,bg);
-  tft.drawRoundRect(10,y,300,26,6,selected?uiAccent():uiBorder());
-  if(selected)tft.fillRoundRect(11,y+5,3,16,1,uiAccent());
-  drawUiIcon(index,28,y+13,selected?uiAccent():uiMuted());
-  uiLabel(48,y+17,118,menuShortLabels[index],selected?uiText():uiMuted(),bg);
+  tft.fillRoundRect(10,y,300,22,5,bg);
+  tft.drawRoundRect(10,y,300,22,5,selected?uiAccent():uiBorder());
+  if(selected)tft.fillRoundRect(11,y+4,3,14,1,uiAccent());
+  drawUiIcon(index==6?3:index==3?7:index,28,y+11,selected?uiAccent():uiMuted());
+  uiLabel(48,y+15,118,menuShortLabels[index],selected?uiText():uiMuted(),bg);
   char value[24];const char *detail=menuDescriptions[index];uint16_t detailColor=uiMuted();
   if(index==1){unsigned ready=0,total=0;for(uint8_t ch=0;ch<3;ch++)if(channelMonitored(ch)){++total;if(channelFound(ch)&&channelReadOk(ch)&&validTemperature(channelTemperature(ch)))++ready;}snprintf(value,sizeof(value),"%u/%u",ready,total);detail=value;detailColor=ready==total&&total?uiAccent():uiColor(YELLOW);}
   else if(index==2)detail=processModes[cfg.processMode];
   else if(index==3)detail=homeWifiConnectedNow()?"Wi-Fi OK":wifiAPEnabled?"AP":"НЕТ СЕТИ";
   else if(index==4){const char *themes[]={"ГРАФИТ","ЧЕРНЫЙ","КОНТРАСТ","ИЗУМРУД","ЯНТАРЬ","ИНДУСТРИЯ"};detail=themes[screenCfg.theme<6?screenCfg.theme:0];}
   else if(index==5){if(tftBatteryValid)snprintf(value,sizeof(value),"%u%%",(unsigned)tftBatteryPercent);else snprintf(value,sizeof(value),"--%%");detail=value;}
-  uiLabel(170,y+17,112,detail,detailColor,bg);
-  tft.drawLine(293,y+9,298,y+13,selected?uiAccent():uiMuted());
-  tft.drawLine(298,y+13,293,y+17,selected?uiAccent():uiMuted());
+  uiLabel(170,y+15,112,detail,detailColor,bg);
+  tft.drawLine(293,y+7,298,y+11,selected?uiAccent():uiMuted());
+  tft.drawLine(298,y+11,293,y+15,selected?uiAccent():uiMuted());
 }
 void drawMenu(){
   MenuRenderScope _menuPaint;
-  menuTop=0; // Влезают все шесть пунктов; окно не прокручивается.
+  menuTop=0;
   drawScreenHeader("МЕНЮ");drawMenuIndex();
   queuePaint(PAINT_MENU);
   drawScreenFooter("Вращать: выбор   Нажать: открыть");
@@ -1812,30 +1842,35 @@ void moveMenuSelection(int oldPosition){
   drawMenuRow((uint8_t)menuPosition,true);if(deferredPaint==PAINT_MENU)deferredDrawn117|=1U<<menuPosition;
   drawMenuIndex();
 }
-uint8_t submenuCount(){return menuPosition==1?4:3;}
+uint8_t submenuCount(){return menuPosition==1?5:menuPosition==2?3:4;}
 void drawSubmenuRow(uint8_t i,bool selected){
   MenuRenderScope _menuPaint;
   if(i>=submenuCount())return;
-  int y=45+i*36;uint16_t bg=selected?uiSelected():uiPanel();
+  int y=41+i*33;uint16_t bg=selected?uiSelected():uiPanel();
   tft.fillRoundRect(10,y,300,32,6,bg);
   tft.drawRoundRect(10,y,300,32,6,selected?uiAccent():uiBorder());
-  const char *label=menuPosition==1?(i==3?"НАЗАД":channelName(i)):
-                    menuPosition==2?processLabels[i]:systemLabels[i];
-  drawUiIcon(i==submenuCount()-1?6:menuPosition==1?1:menuPosition==2?2:3,27,y+16,selected?uiAccent():uiMuted());
+  const char *label=menuPosition==1?(i==4?"НАЗАД":i==3?"ПОИСК ДАТЧИКОВ":channelName(i)):
+                    menuPosition==2?processLabels[i]:menuPosition==3?networkLabels[i]:systemLabels[i];
+  drawUiIcon(i==submenuCount()-1?6:menuPosition==1?1:menuPosition==2?2:menuPosition==3?7:3,27,y+16,selected?uiAccent():uiMuted());
   uiLabel(46,y+22,157,label,selected?uiAccent():uiText(),bg);
-  if(menuPosition==1&&i<3){char val[16];uint8_t st=channelUiState(i);
+  if(menuPosition==1&&i<3){char val[24];uint8_t st=channelUiState(i);
     snprintf(val,sizeof(val),"%s",st==5?(channelMonitored(i)?"СТАРТ":"РЕЗЕРВ"):st==0?"НЕТ СВЯЗИ":st==4?"ОШИБКА":st==3?"АВАРИЯ":st==2?"ПОРОГ":"НОРМА");
-    uiLabel(216,y+22,76,val,uiSeverity(st),bg);
+    uiLabel(205,y+22,96,val,uiSeverity(st),bg);
   }else if(menuPosition==2&&i==0){
     uiLabel(205,y+22,89,processModes[cfg.processMode],uiAccent(),bg);
+  }else if(menuPosition==1&&i==3){
+    char count[28];snprintf(count,sizeof(count),"Найдено %u",(unsigned)detectedSensorCount);
+    uiLabel(201,y+22,102,menuScanPending?"Поиск...":count,uiAccent(),bg);
   }else if(menuPosition==3&&i==0){
+    uiLabel(207,y+22,94,homeWifiConnectedNow()?"В СЕТИ":"НЕТ СВЯЗИ",uiAccent(),bg);
+  }else if(menuPosition==3&&i==1){
     uiLabel(249,y+22,49,wifiAPEnabled?"ВКЛ":"ВЫКЛ",uiAccent(),bg);
   }
 }
 void drawSubmenu(){
   MenuRenderScope _menuPaint;
   submenuTop=0;
-  drawScreenHeader(menuPosition==3?"СИСТЕМА":menuPosition==2?"ПРОЦЕСС":"ДАТЧИКИ");
+  drawScreenHeader(menuShortLabels[menuPosition]);
   queuePaint(PAINT_SUBMENU);
   drawScreenFooter("Нажать: открыть   НАЗАД: в меню");
 }
@@ -1844,17 +1879,46 @@ void moveSubmenuSelection(int oldPosition){
   if(deferredPaint!=PAINT_SUBMENU||(deferredDrawn117&(1U<<oldPosition)))drawSubmenuRow((uint8_t)oldPosition,false);
   drawSubmenuRow((uint8_t)submenuPosition,true);if(deferredPaint==PAINT_SUBMENU)deferredDrawn117|=1U<<submenuPosition;
 }
+void drawSystemInfo(){
+  MenuRenderScope _menuPaint;
+  const bool net=menuPosition==3;
+  drawScreenHeader(net?networkLabels[submenuPosition]:systemLabels[submenuPosition]);
+  char text[80];
+  if(net){
+    bool connected=homeWifiConnectedNow();
+    uiLabel(14,65,288,"Домашняя сеть",uiMuted(),uiBg());
+    String ssid=connected?WiFi.SSID():"Нет подключения";
+    uiLabel(14,90,288,ssid.c_str(),uiText(),uiBg());
+    uiLabel(14,115,288,connected?WiFi.localIP().toString().c_str():"—",uiAccent(),uiBg());
+    uiLabel(14,155,288,"Точка доступа",uiMuted(),uiBg());
+    uiLabel(14,181,288,wifiAPEnabled?WiFi.softAPIP().toString().c_str():"Выключена",uiAccent(),uiBg());
+  }else if(submenuPosition==0){
+    uiLabel(14,82,288,"DISTILLER PRO",uiMuted(),uiBg());
+    uiLabel(14,121,288,DISTILLER_FIRMWARE_VERSION,uiAccent(),uiBg());
+    uiLabel(14,161,288,"ESP32-C3",uiText(),uiBg());
+  }else{
+    snprintf(text,sizeof(text),"Время работы %lu мин",millis()/60000UL);
+    uiLabel(14,72,288,text,uiText(),uiBg());
+    snprintf(text,sizeof(text),"Свободно RAM %u КБ",(unsigned)(ESP.getFreeHeap()/1024));
+    uiLabel(14,105,288,text,uiText(),uiBg());
+    snprintf(text,sizeof(text),"Найдено датчиков %u",(unsigned)detectedSensorCount);
+    uiLabel(14,138,288,text,uiText(),uiBg());
+    snprintf(text,sizeof(text),"Ошибок записи %lu",(unsigned long)settingsWriteFailures);
+    uiLabel(14,171,288,text,uiText(),uiBg());
+  }
+  drawScreenFooter("Нажать: назад");
+}
 void drawTimerResetRow(uint8_t i){
   MenuRenderScope _menuPaint;
   int y=95+i*42;uint16_t bg=i==timerResetChoice?uiSelected():uiPanel();
   tft.fillRoundRect(18,y,284,36,7,bg);
   tft.drawRoundRect(18,y,284,36,7,i==timerResetChoice?uiAccent():uiBorder());
-  uiLabel(34,y+23,252,i==0?"ДА, СБРОСИТЬ":"НАЗАД, НЕ СБРАСЫВАТЬ",i==timerResetChoice?uiAccent():uiText(),bg);
+  uiLabel(34,y+23,252,i==0?(page==PAGE_REBOOT?"ПЕРЕЗАГРУЗИТЬ":"ДА, СБРОСИТЬ"):"ОТМЕНА",i==timerResetChoice?uiAccent():uiText(),bg);
 }
 void drawTimerResetConfirm(){
   MenuRenderScope _menuPaint;
-  drawScreenHeader("СБРОС ТАЙМЕРА");
-  uiLabel(15,69,290,"Обнулить время процесса?",uiText(),uiBg());
+  drawScreenHeader(page==PAGE_REBOOT?"ПЕРЕЗАГРУЗКА":"СБРОС ТАЙМЕРА");
+  uiLabel(15,69,290,page==PAGE_REBOOT?"Перезагрузить устройство?":"Обнулить время процесса?",uiText(),uiBg());
   drawTimerResetRow(0);drawTimerResetRow(1);
   drawScreenFooter("Нажать: подтвердить выбор");
 }
@@ -1907,12 +1971,14 @@ void drawAlarm(){drawValueEditor(editingWarning?"ПРЕДУПРЕЖДЕНИЕ":"
 void drawOffsetValue(){drawValueNumber();}
 void drawAlarmValue(){drawValueNumber();}
 void beginValueEdit(){
+  tftDraftRevision=settingsRevision;
   valueFocus=0;valueEditing=false;
   valueDraft=page==PAGE_OFFSET?*channelOffsetPtr(alarmChannel):
     (editingWarning?*channelWarningPtr(alarmChannel):*channelAlarmPtr(alarmChannel));
   if(page==PAGE_OFFSET)drawOffset();else drawAlarm();
 }
 void saveValueEdit(){
+  if(tftDraftRevision!=settingsRevision){drawScreenFooter("Изменено. Откройте заново");return;}
   const Settings oldCfg=cfg;const Sensor3Store old3=sensor3Cfg;const uint32_t failures=settingsWriteFailures;
   if(page==PAGE_OFFSET)*channelOffsetPtr(alarmChannel)=valueDraft;
   else if(editingWarning)*channelWarningPtr(alarmChannel)=valueDraft;
@@ -1950,8 +2016,9 @@ void drawMode(){
   for(uint8_t i=0;i<3;i++)drawModeAction(i,i==modeFocus);
   drawScreenFooter(modeEditing?"Вращать: режим   Клик: готово":"Вращать: выбор   Клик: действие");
 }
-void beginModeEdit(){modeDraft=cfg.processMode;modeFocus=0;modeEditing=false;drawMode();}
+void beginModeEdit(){tftDraftRevision=settingsRevision;modeDraft=cfg.processMode;modeFocus=0;modeEditing=false;drawMode();}
 void finishModeEdit(bool save){
+  if(save&&tftDraftRevision!=settingsRevision){drawScreenFooter("Изменено. Откройте заново");return;}
   if(save&&onlineOtaWriting&&modeDraft!=0){addWebEvent("Сначала завершите операцию OTA",1);drawScreenFooter("Завершите OTA");return;}
   if(save){const uint8_t old=cfg.processMode;const uint32_t failures=settingsWriteFailures;cfg.processMode=modeDraft;saveSettings();if(settingsWriteFailures!=failures){cfg.processMode=old;saveSettings();addWebEvent("TFT: ошибка сохранения режима",1);drawScreenFooter("Ошибка записи Flash");return;}updateProcessTimer();}
   page=PAGE_SUBMENU;menuPosition=2;submenuPosition=0;submenuTop=0;drawSubmenu();
@@ -2060,7 +2127,7 @@ const char *displayChoiceLabel(uint8_t option,uint8_t value,char *buffer,size_t 
   case 5:if(value==0)return "ВЫКЛ";snprintf(buffer,size,"%u СЕК",(unsigned)displayIdleTimes[value]);return buffer;
   case 6:if(value==0)return "ВЫКЛ";snprintf(buffer,size,"%u СЕК",(unsigned)displayReturnTimes[value]);return buffer;
   case 7:{const char *v[]={"СТАНДАРТ","КОМПАКТ","КРУПНЫЙ"};return v[value];}
-  case 8:snprintf(buffer,size,"%u КАРТОЧКИ",(unsigned)(value+1));return buffer;
+  case 8:if(!value)return "1 КАРТОЧКА";snprintf(buffer,size,"%u КАРТОЧКИ",(unsigned)(value+1));return buffer;
   case 9:if(value==0)return "АВТО";snprintf(buffer,size,"КАНАЛ %u",(unsigned)value);return buffer;
   default:return value?"ВКЛЮЧЕНО":"ВЫКЛЮЧЕНО";
   }
@@ -2198,7 +2265,8 @@ void handleMenu(){
       else if(page==PAGE_DISPLAY_GROUP)drawDisplayGroup();else if(page==PAGE_DISPLAY_CHOICE)drawDisplayChoice();
       else if(page==PAGE_MODE)drawMode();
       else if(page==PAGE_OFFSET)drawOffset();else if(page==PAGE_ALARM)drawAlarm();
-      else if(page==PAGE_TIMER_RESET)drawTimerResetConfirm();}
+      else if(page==PAGE_SYSTEM_INFO)drawSystemInfo();
+      else if(page==PAGE_TIMER_RESET||page==PAGE_REBOOT)drawTimerResetConfirm();}
   }
   if(page==PAGE_MAIN){
     if(delta||buttonClick||buttonHold){page=PAGE_MENU;menuPosition=0;menuTop=0;drawMenu();}
@@ -2209,7 +2277,7 @@ void handleMenu(){
     if(delta){int old=menuPosition;menuPosition=wrapIndex(menuPosition+delta,MENU_COUNT);moveMenuSelection(old);}
     if(buttonClick){
       if(menuPosition==0)menuGoMain();
-      else if(menuPosition==1||menuPosition==2||menuPosition==3){page=PAGE_SUBMENU;submenuPosition=0;submenuTop=0;drawSubmenu();}
+      else if(menuPosition==1||menuPosition==2||menuPosition==3||menuPosition==6){page=PAGE_SUBMENU;submenuPosition=0;submenuTop=0;drawSubmenu();}
       else if(menuPosition==4){page=PAGE_DISPLAY;beginDisplayEdit();}
       else {page=PAGE_BATTERY;beginBatteryEdit();}
     }return;
@@ -2221,6 +2289,10 @@ void handleMenu(){
     if(buttonClick){
       if(submenuPosition==count-1){page=PAGE_MENU;drawMenu();return;}
       if(menuPosition==1){
+        if(submenuPosition==3){
+          if(!menuScanPending){sensorScanRequested=true;menuScanPending=true;addWebEvent("Запрошен поиск датчиков",0);drawSubmenuRow(3,true);}
+          return;
+        }
         alarmChannel=submenuPosition;channelDetailPosition=0;
         page=PAGE_CHANNEL_DETAIL;drawChannelDetail();
       }else if(menuPosition==2){
@@ -2228,15 +2300,22 @@ void handleMenu(){
         else { // Сброс таймера — с отдельным подтверждением.
           page=PAGE_TIMER_RESET;timerResetChoice=1;drawTimerResetConfirm();
         }
+      }else if(menuPosition==6){
+        if(submenuPosition==2){page=PAGE_REBOOT;timerResetChoice=1;drawTimerResetConfirm();}
+        else{page=PAGE_SYSTEM_INFO;drawSystemInfo();}
       }else if(menuPosition==3){
-        if(submenuPosition==0){
-          if(wifiAPEnabled){if(homeWifiConnectedNow()&&!wifiTrial){apManual=false;apManualOff=true;stopAccessPoint();}else addWebEvent("AP нельзя выключить без STA",1);}
+        if(submenuPosition==1){
+          if(wifiAPEnabled){if(homeWifiConnectedNow()&&!wifiTrial){apManual=false;apManualOff=true;stopAccessPoint();}else {addWebEvent("AP нельзя выключить без STA",1);drawScreenFooter("Сначала подключите Wi-Fi");}}
           else {wifiAPEnabled=bringUpAP();
             if(wifiAPEnabled){apManual=false;apManualOff=false;apEmptyAt=0;addWebEvent("Точка доступа включена",0);}}
-          drawSubmenuRow(0,true);
-        }else if(submenuPosition==1){sensorScanRequested=true;addWebEvent("Запрошен поиск датчиков",0);drawSubmenuRow(1,true);}
+          drawSubmenuRow(1,true);
+        }else{page=PAGE_SYSTEM_INFO;drawSystemInfo();}
       }
     }return;
+  }
+  if(page==PAGE_SYSTEM_INFO){
+    if(buttonHold||buttonClick){page=PAGE_SUBMENU;drawSubmenu();}
+    return;
   }
   if(page==PAGE_CHANNEL_DETAIL){
     if(buttonHold){page=PAGE_SUBMENU;drawSubmenu();return;}
@@ -2325,11 +2404,17 @@ void handleMenu(){
       page=PAGE_DISPLAY_GROUP;drawDisplayGroup();
     }return;
   }
-  if(page==PAGE_TIMER_RESET){
+  if(page==PAGE_TIMER_RESET||page==PAGE_REBOOT){
     if(buttonHold){page=PAGE_SUBMENU;drawSubmenu();return;}
     if(delta){timerResetChoice=(uint8_t)wrapIndex((int)timerResetChoice+delta,2);
       drawTimerResetRow(0);drawTimerResetRow(1);}
     if(buttonClick){
+      if(timerResetChoice==0&&page==PAGE_REBOOT){
+        timerResetChoice=1;
+        drawTimerResetRow(0);drawTimerResetRow(1);
+        if(scheduleTftRestart())drawScreenFooter("Перезагрузка...");
+        return;
+      }
       if(timerResetChoice==0){processElapsed=0;if(processTimerRunning)processStarted=millis();
         addWebEvent("Таймер сброшен с дисплея",0);}
       page=PAGE_SUBMENU;drawSubmenu();
@@ -2734,6 +2819,7 @@ String buildStatusJson() {
   json += F(",\"displayPrimaryChannel\":"); json += String(displayPrimaryChannel);
   json += F(",\"uptime\":"); json += String(millis()/1000UL);
   json += F(",\"configEpoch\":"); json += String(configEpoch);
+  json += F(",\"settingsRevision\":");json += String(settingsRevision);
   json += F(",\"smartReady\":"); json += smartReady?F("true"):F("false");
   json += F(",\"smartRate\":["); for(uint8_t i=0;i<3;i++){if(i)json+=',';if(isfinite(smartRate[i]))json+=String(smartRate[i],2);else json+=F("null");} json+=']';
   json += F(",\"smartState\":["); for(uint8_t i=0;i<3;i++){if(i)json+=',';json+=String(smartState[i]);} json+=']';
@@ -3416,6 +3502,9 @@ void handleSettingsPost() {
 // Compact dashboard controls; do not rewrite other settings from stale form values.
 void handleQuickModePost(){
   if(!requireUiRequest())return;
+  if(webServer.hasArg("revision")&&!requestHasCurrentRevision()){
+    webServer.send(409,"application/json; charset=utf-8","{\"ok\":false,\"error\":\"Настройки изменились. Откройте заново.\"}");return;
+  }
   if(!webServer.hasArg("mode") || webServer.arg("mode").length()!=1){
     webServer.send(400,"application/json","{\"ok\":false,\"error\":\"Не указан режим\"}");return;
   }
@@ -3432,6 +3521,9 @@ void handleQuickModePost(){
 }
 void handleQuickThresholdPost(){
   if(!requireUiRequest())return;
+  if(webServer.hasArg("revision")&&!requestHasCurrentRevision()){
+    webServer.send(409,"application/json; charset=utf-8","{\"ok\":false,\"error\":\"Настройки изменились. Откройте заново.\"}");return;
+  }
   if(!webServer.hasArg("channel") || webServer.arg("channel").length()!=1){
     webServer.send(400,"application/json","{\"ok\":false,\"error\":\"Укажите канал\"}");return;
   }
@@ -3617,9 +3709,9 @@ static void uiBegin282(){
   slot->bodyLen=!slot->cached?sizeof(DISTILLER_PRO_WEB_PAGE_GZIP):0;
   int n;
   if(slot->cached){
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.33\r\n\r\n",DISTILLER_WEB_ETAG);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.34\r\n\r\n",DISTILLER_WEB_ETAG);
   }else{
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.33\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.34\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
   }
   if(n<=0||size_t(n)>=sizeof(slot->header)){slot->client=WiFiClient();return;}
   slot->headerLen=size_t(n);slot->cursor.begin(millis());slot->active=true;
@@ -3672,6 +3764,18 @@ static void radioReport(const char* label);
 #include "reliability.h"
 #include "smart256.h"
 #include "online_ota.h"
+
+static bool scheduleTftRestart(){
+  if(!maintenanceAllowed()||apPendingAction||eepromBatch||otaSeen||currentTopAlertState()==2||batteryCritical()){
+    drawScreenFooter("Занято или есть авария");return false;
+  }
+  if(!persistEeprom()||!syncWifiMirrorFromEeprom()||
+     (historyMounted&&((historyCount&&!historySave())||!archiveSave256()))){
+    drawScreenFooter("Ошибка записи. Отмена");return false;
+  }
+  bootTraceStage=0;otaRebootAt=(millis()+500UL)|1UL;
+  return true;
+}
 
 // Inspect the driver, not just the application AP flag. No credentials printed.
 static void radioReport(const char* label){
@@ -3848,7 +3952,7 @@ void startAccessPoint() {
       String action=webServer.arg("action");
       if(action=="wake"){lastUiActivity=millis();screenAutoDim=false;menuGoMain();}
       else if(action=="blank"){
-        if(currentTopAlertState()!=0){webServer.send(409,"application/json","{\"ok\":false}");return;}
+        if(currentTopAlertState()!=0||batteryCritical()){webServer.send(409,"application/json","{\"ok\":false}");return;}
         menuGoMain();tft.fillScreen(0x0000);screenBlanked=true;
       }else{webServer.send(400,"application/json","{\"ok\":false}");return;}
       webServer.send(200,"application/json","{\"ok\":true}");
@@ -4116,7 +4220,7 @@ void setup() {
   const esp_reset_reason_t reset=esp_reset_reason();
   const bool crash=reset==ESP_RST_PANIC||reset==ESP_RST_INT_WDT||reset==ESP_RST_TASK_WDT||reset==ESP_RST_WDT;
   const uint32_t previousStage=(bootTraceMagic==BOOT_TRACE_MAGIC)?bootTraceStage:0;previousStage117=previousStage;resetCode117=(uint8_t)reset;recordBoot117(resetCode117,previousStage);
-  Serial.printf("DISTILLER PRO V1.1.33 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
+  Serial.printf("DISTILLER PRO V1.1.34 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
   bootStage(1,"AP only");
   const bool radioOnly=reset==ESP_RST_SW && radioTestRequest==RADIO_TEST_MAGIC;
   radioTestRequest=0;
@@ -4281,6 +4385,22 @@ void loop() {
   static char maintenanceLabel121[40]={};
   if(!onlineOtaBusy){
   if(maintenanceDrawn121){maintenanceDrawn121=false;maintenanceLabel121[0]=0;if(page==PAGE_MAIN&&!screenBlanked){drawMainStatus();drawMainTimer();}}
+  // Keep the channel status on the open list in sync with the alarm header.
+  if(page==PAGE_SUBMENU&&menuPosition==1&&!screenBlanked&&deferredPaint==PAINT_NONE){
+    static uint32_t lastMenuCheck=0;
+    static uint8_t previous[3]={255,255,255};
+    if(millis()-lastMenuCheck>=500UL){
+      lastMenuCheck=millis();
+      for(uint8_t i=0;i<3;i++){
+        uint8_t state=channelUiState(i);
+        if(previous[i]!=state){previous[i]=state;drawSubmenuRow(i,i==submenuPosition);}
+      }
+    }
+  }
+  if(menuScanPending&&!sensorScanRequested){
+    menuScanPending=false;
+    if(page==PAGE_SUBMENU&&menuPosition==1)drawSubmenuRow(3,submenuPosition==3);
+  }
   if(!screenBlanked)flushDeferredPaint();
   const uint32_t idle=(uint32_t)(millis()-lastUiActivity);
   const uint32_t sleepMs=screenCfg.sleepCode?(uint32_t)displayIdleTimes[screenCfg.sleepCode]*1000UL:0;
@@ -4290,7 +4410,7 @@ void loop() {
     // Параметры дисплея уже сохранены при подтверждении: автовозврат ничего не откатывает.
     menuGoMain();lastUiActivity=millis();
   }
-  bool shouldDim=screenCfg.autoDim && idle>=30000UL && currentTopAlertState()==0;
+  bool shouldDim=screenCfg.autoDim && idle>=30000UL && currentTopAlertState()==0 && !batteryCritical();
   if(!screenBlanked && screenAutoDim!=shouldDim){screenAutoDim=shouldDim;
     if(page==PAGE_MAIN)drawMainStatic();
     else if(page==PAGE_MENU)drawMenu();else if(page==PAGE_SUBMENU)drawSubmenu();
@@ -4298,10 +4418,11 @@ void loop() {
     else if(page==PAGE_DISPLAY_GROUP)drawDisplayGroup();
     else if(page==PAGE_DISPLAY_CHOICE)drawDisplayChoice();
   }
-  if(!screenBlanked && sleepMs && page==PAGE_MAIN && idle>=sleepMs && currentTopAlertState()==0){
+  if(!screenBlanked && sleepMs && page==PAGE_MAIN && idle>=sleepMs && currentTopAlertState()==0 && !batteryCritical()){
     tft.fillScreen(0x0000);screenBlanked=true;
   }
-  if(screenBlanked && currentTopAlertState()!=0){screenBlanked=false;lastUiActivity=millis();menuGoMain();}
+  if(screenBlanked && (currentTopAlertState()!=0||batteryCritical())){screenBlanked=false;lastUiActivity=millis();menuGoMain();}
+  refreshMenuAlert();
   if(page==PAGE_MAIN){static uint32_t nightChecked=0;if(!nightChecked||millis()-nightChecked>=1000UL){nightChecked=millis();const bool night=isTftNight(time(nullptr),tftNight);if(night!=tftNightActive){tftNightActive=night;if(!screenBlanked){drawMainStatic();updateMainDisplay();}}}}
   if(page==PAGE_MAIN && !screenBlanked && millis()-lastDisplay>=500UL){
     lastDisplay=millis();updateMainDisplay();drawMainTimer();

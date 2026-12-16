@@ -25,6 +25,7 @@ with sync_playwright() as pw:
     p.evaluate('snap119.uptime=1;snap119.sensor1.totalErrors=0;delete snap119.appCapacity119')
     p.locator('#diagRefresh119').click();p.wait_for_function('calls119===3&&!diagnosticsLoading');assert val('Ошибок с прошлого обновления 1')=='—';assert val('Заполнение раздела')=='—'
     p.evaluate('snap119.appCapacity119=1966080')
+    p.locator('#diagExport').evaluate("e=>e.scrollIntoView({block:'center'})")
     with p.expect_download() as dl:p.locator('#diagExport').click()
     report=json.loads(dl.value.path().read_text());assert report['appCapacity119']==1966080 and report['sketchSize']==1901376 and 'address' not in report['sensor1']
     assert not errs,errs

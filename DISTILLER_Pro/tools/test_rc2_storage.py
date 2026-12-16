@@ -24,30 +24,8 @@ int main(){assert(storageString118(0,"title","test")==ESP_OK&&writes==1&&commits
 with tempfile.TemporaryDirectory() as d:
  f=Path(d)/'nvs.cpp'; f.write_text(code); exe=f.with_suffix('');subprocess.run(['g++','-std=c++11','-Wall','-Wextra','-fsanitize=undefined',str(f),'-o',str(exe)],check=True);subprocess.run([str(exe)],check=True)
 assert 'nvs_get_stats("nvs"' in s and 'nvs_flash_erase' not in s
-assert 'if(memcmp(&old,&next,sizeof(next))!=0)EEPROM.put(WIFI_STORE_ADDR,next)' in s
-assert 'rollback=%s' in s and 'storageReply118();return;' in s
-print('PASS: unchanged values, empty strings, NVS no-space/type/commit/readback failures, Wi-Fi rollback reporting; host simulation')
-# Actual Wi-Fi save path, with an independent RAM buffer and persisted image.
-a=s.index('static bool validWifiStore(const WifiStore& ws) {');valid=s[a:s.index('static bool syncWifiMirror(',a)]
+# The current Wi-Fi save and recovery fault matrix lives in test_wifi_storage124.py.
 wifi=s[s.index('static bool saveWifiCredentials('):s.index('void loadApPrefs()',s.index('static bool saveWifiCredentials('))]
-code=r'''
-#include <cassert>
-#include <cstring>
-#include <cstdio>
-#include <cstdint>
-#include <string>
-#include "StorageTypes.h"
-constexpr uint32_t WIFI_STORE_MAGIC=0x57494632UL;constexpr int WIFI_STORE_ADDR=128;
-struct String{std::string value;String(const char* x):value(x){}void toCharArray(char* o,size_t n)const{snprintf(o,n,"%s",value.c_str());}};
-WifiStore persisted{};int putCount=0,commits=0,failCommit=0,settingsWriteFailures=0;bool mirrorOk=true;
-struct MockEeprom{WifiStore buf{};void get(int,WifiStore& x){x=buf;}void put(int,const WifiStore& x){++putCount;buf=x;}} EEPROM;
-char storageLastError118[160]="",wifiStorageError118[192]="";
-struct SerialMock{void println(const char*){}} Serial;
-bool persistEeprom(){++commits;if(failCommit){--failCommit;strcpy(storageLastError118,"EEPROM.commit: ESP_FAIL");return false;}persisted=EEPROM.buf;return true;}
-bool syncWifiMirror(const WifiStore&){return mirrorOk;}
-'''+valid+wifi+r'''
-int main(){assert(saveWifiCredentials("test","12345678"));assert(!strcmp(persisted.ssid,"test"));assert(putCount==1);assert(saveWifiCredentials("test","12345678"));assert(putCount==1);failCommit=1;assert(!saveWifiCredentials("new","12345678"));assert(!strcmp(persisted.ssid,"test")&&!strcmp(EEPROM.buf.ssid,"test"));assert(strstr(wifiStorageError118,"rollback=OK"));failCommit=2;assert(!saveWifiCredentials("new","12345678"));assert(!strcmp(EEPROM.buf.ssid,"test")&&strstr(wifiStorageError118,"rollback=FAILED"));assert(!saveWifiCredentials("new","123"));assert(strstr(wifiStorageError118,"Invalid"));mirrorOk=false;assert(saveWifiCredentials("new","12345678"));assert(!strcmp(persisted.ssid,"new")&&settingsWriteFailures==1);}
-'''
-with tempfile.TemporaryDirectory() as d:
- f=Path(d)/'wifi.cpp';f.write_text(code);exe=f.with_suffix('');subprocess.run(['g++','-std=c++11','-I',str(root),'-fsanitize=undefined',str(f),'-o',str(exe)],check=True);subprocess.run([str(exe)],check=True)
-print('PASS: actual Wi-Fi credential write, unchanged record, rollback success/failure, invalid record and mirror error (mock EEPROM)')
+assert wifi.index('storageBlob119("dp26-net","wifi124"') < wifi.index('EEPROM.put(WIFI_STORE_ADDR,next)')
+assert 'wifiPrimaryPending124=!persistEeprom()' in wifi and 'storageReply118();return;' in s
+print('PASS: unchanged values, empty strings, NVS no-space/type/commit/readback failures and verified Wi-Fi commit order')

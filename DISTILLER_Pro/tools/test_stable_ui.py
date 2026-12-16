@@ -53,12 +53,11 @@ with sync_playwright() as pw:
         assert page.locator('#guideGrid .guide-chapter').count()==21
         assert page.locator('#guideGrid svg').count()==4
         assert page.locator('#guideGrid svg:visible').count()==0
-        chapter=page.locator('#guideGrid .guide-chapter').filter(has=page.locator('summary').filter(has_text='GitHub — 5.'))
+        chapter=page.locator('#guideGrid .guide-chapter').filter(has=page.locator('summary').filter(has_text='OTA — обновление без USB'))
         chapter.locator('summary').first.click()
-        assert chapter.locator('summary').filter(has_text='GitHub —').count()>=6
-        chapter.locator('summary').filter(has_text='GitHub — 5.').click()
-        assert 'Обязательная внутренняя копия перед OTA не создаётся' in chapter.inner_text()
-        assert 'GitHub — 4. Проверяем публикацию' in chapter.inner_text()
+        for text in ['Скачать и установить','SHA-256','DISTILLER_Pro.ino.bin','factory.bin']:
+            assert text in chapter.inner_text()
+        assert 'V30.2' not in chapter.inner_text()
         assert page.evaluate('document.documentElement.scrollWidth')<=w+1
         page.locator('#guideCollapse29').click()
         page.locator('#guideSearch29').fill('Chat ID')

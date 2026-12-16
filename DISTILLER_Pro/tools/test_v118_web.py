@@ -15,7 +15,7 @@ with sync_playwright() as pw:
   # check real scheduler runs only one operation at a time; no more than existing status interval.
   if w==320:
    p.evaluate('calls118=[]');p.wait_for_timeout(4500);assert 1<=p.evaluate("calls118.filter(x=>x[0]==='/api/status').length")<=3
-  p.evaluate('clearInterval(updateTimer)')
+  # Keep the mock device sending telemetry while exercising slower viewports.
   def nav(key):
    if w<=760 and key not in ['dashboard','history','events','settings']:
     p.locator('#mobileMenuOpen').click();p.locator('[data-menu-page='+key+']').click()
@@ -41,8 +41,9 @@ with sync_playwright() as pw:
   nav('events');p.wait_for_function('eventCache.length===3');assert p.locator('#eventList .event').count()==3;assert p.locator('#eventFilter,#eventGroup118,#eventSearch283,#eventExportFiltered118,#eventsExport,#eventsCsv29').count()==0;assert p.locator('#eventsClear').is_visible();assert p.locator('#eventUtilities .utility-link').is_visible()
   nav('history');p.wait_for_function('historyCache.length===18');assert p.locator('#chartEvents118,#chartLoadEvents118,#chartMarks118,#exportCsv,#chartPng').count()==0;p.locator('#chartOptions121 summary').click();p.locator('#chartThreshold118').check();assert p.evaluate('historyPlot.max>=90');p.locator('#zoomIn').click();assert p.evaluate('chartZoom')==2;p.locator('#zoomReset').click()
   p.evaluate('openSetting271(17)');p.locator('#diagAdvanced120 > summary').click();p.locator('#diagRefresh119').click();p.wait_for_function('diagnosticsLoaded');assert 'Просадка питания' in p.locator('#smart118').inner_text();p.locator('#bootDetails118 summary').click();assert p.locator('#bootHistory118>div').count()==2
+  p.locator('#diagExport').evaluate("e=>e.scrollIntoView({block:'center'})")
   with p.expect_download() as dl:p.locator('#diagExport').click()
   report=json.loads(dl.value.path().read_text());assert 'password' not in report and 'address' not in report['sensor1'] and report['sensor1']['temperature']==24
-  nav('settings');p.evaluate('showSetting(9)');p.wait_for_function('!onlineRequest&&onlineData!==null');assert p.locator('.dp118-release,#otaStage118,#onlineDiag113').count()==0;assert p.locator('#onlineReleaseSelect').is_visible();assert p.locator('#onlineCheck').inner_text()=='Проверить обновления';assert p.locator('#onlineCheck').is_enabled();assert p.locator('#checkpointLoad,#otaRestoreLink').count()==0;assert not errs,(w,errs)
+  nav('settings');p.evaluate('showSetting(9)');p.wait_for_function('!onlineRequest&&!apiPending');assert p.locator('.dp118-release,#otaStage118,#onlineDiag113').count()==0;assert p.locator('#onlineReleaseSelect').count()==0 and p.locator('#onlineInstall').is_disabled();assert p.locator('#onlineCheck').inner_text()=='Проверить обновления';assert p.locator('#onlineCheck').is_enabled();assert p.locator('#checkpointLoad,#otaRestoreLink').count()==0;assert not errs,(w,errs)
   print('PASS',w,'7 pages, 18 settings, 8 themes, search/favorites, drag/save, complete event list, simplified graph, SMART export and simple OTA',flush=True);p.close()
  b.close()
