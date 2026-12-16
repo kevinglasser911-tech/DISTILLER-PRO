@@ -1,10 +1,10 @@
 {
   "project": "DISTILLER PRO",
   "board": "ESP32-C3",
-  "version": "1.1.33",
+  "version": "1.1.34",
   "channel": "stable",
   "available": true,
-  "firmware": "https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.33/DISTILLER_Pro.ino.bin",
-  "sha256": "90dec44f90bf2336ab58c185d4a8cfba252b4f3ddfa336297b433aa6b171051c",
-  "changelog": "Три температуры на экране телефона, общий график и таймер. Ускорен отклик меню Telegram, добавлена диагностика задержек."
+  "firmware": "https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.34/DISTILLER_Pro.ino.bin",
+  "sha256": "974c466eede90c0142fea94347cbc73c78a0260cd9d5d0a62378f0df64c8890c",
+  "changelog": "Тревоги в меню TFT, защита от перезаписи настроек, контроль свежести графиков, настройка карточек и поиск по-русски."
 }
