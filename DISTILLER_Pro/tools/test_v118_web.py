@@ -15,7 +15,7 @@ with sync_playwright() as pw:
   # check real scheduler runs only one operation at a time; no more than existing status interval.
   if w==320:
    p.evaluate('calls118=[]');p.wait_for_timeout(4500);assert 1<=p.evaluate("calls118.filter(x=>x[0]==='/api/status').length")<=3
-  p.evaluate('clearInterval(updateTimer)')
+  # Keep the mock device sending telemetry while exercising slower viewports.
   def nav(key):
    if w<=760 and key not in ['dashboard','history','events','settings']:
     p.locator('#mobileMenuOpen').click();p.locator('[data-menu-page='+key+']').click()

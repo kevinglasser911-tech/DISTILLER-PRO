@@ -59,6 +59,15 @@
 </table>
  
 <details>
+<summary><b>Настройки датчиков на телефоне</b></summary>
+
+Откройте «Настройки → Датчики и процесс» и выберите нужный канал. Общая калибровка и назначение датчиков доступны ниже.
+
+<img src="docs/images/channels.png" alt="Настройки каналов в V1.1.34" width="390">
+
+</details>
+
+<details>
 <summary><b>📲 Посмотреть настройки Telegram</b></summary>
 
 <img src="docs/images/telegram.png" alt="Настройки Telegram" width="100%">
