@@ -26,8 +26,16 @@ with sync_playwright() as pw:
           const meta = {historyNow:267960,bootStart:267720,epochNow:epoch};
           historyClock136=historyAnchor136(meta);
           const result=[sampleText136(267780),sampleText136(267960),sampleText136(267419)];
-          historyClock136=historyAnchor136({...meta,epochNow:0},epoch*1000);
-          result.push(sampleText136(267780));
+          // Simulate the browser receiving the history at the fixture time.
+          // Exercise the real fallback, including its default receipt timestamp.
+          const realNow = Date.now;
+          try {
+            Date.now = () => epoch*1000;
+            historyClock136=historyAnchor136({...meta,epochNow:0});
+            result.push(sampleText136(267780));
+          } finally {
+            Date.now = realNow;
+          }
           historyClock136=historyAnchor136({});
           result.push(sampleText136(267780));
           historyClock136=historyAnchor136(meta);
