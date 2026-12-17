@@ -88,7 +88,7 @@ static void healthCpuSample(){}
 static int healthCpuValue(){return -1;}
 #endif
 
-#define DISTILLER_FIRMWARE_VERSION "V1.1.34-C3"
+#define DISTILLER_FIRMWARE_VERSION "V1.1.36-C3"
 #define DISTILLER_DEVICE_MODEL "ESP32-C3 Super Mini"
 
 // ESP32-C3 Super Mini: explicit GPIO mapping; avoid boot straps 2/8/9.
@@ -1485,17 +1485,20 @@ void drawUiIcon(uint8_t id,int x,int y,uint16_t c) {
     tft.drawLine(x,y-4,x-4,y,c);tft.drawLine(x,y+4,x-4,y,c);break;
   }
 }
-void drawShieldGlyph(int x,int y,uint16_t color){
-  // Никакого колокольчика: контурный статусный щит.
-  tft.drawLine(x-8,y-8,x,y-11,color);tft.drawLine(x,y-11,x+8,y-8,color);
-  tft.drawLine(x-8,y-8,x-7,y+4,color);tft.drawLine(x+8,y-8,x+7,y+4,color);
-  tft.drawLine(x-7,y+4,x,y+10,color);tft.drawLine(x+7,y+4,x,y+10,color);
-  tft.fillCircle(x,y,2,color);
-}
-void drawWifiGlyph(uint16_t color){
-  tft.drawLine(5,11,11,5,color);tft.drawLine(11,5,17,5,color);tft.drawLine(17,5,23,11,color);
-  tft.drawLine(9,15,13,11,color);tft.drawLine(13,11,17,11,color);tft.drawLine(17,11,20,15,color);
-  tft.fillCircle(14,20,2,color);
+// Native 320x240 status bar. The 160x128 screen has its own compact renderer.
+static void drawPhoneWifi136(int bars){
+  const int x=235;
+  uint16_t color=bars<0?uiColor(ORANGE):bars==0?uiMuted():uiText();
+  tft.fillRect(223,2,24,19,uiHeader());
+  if(!bars){tft.drawLine(x-6,5,x+6,17,color);tft.drawLine(x-6,17,x+6,5,color);return;}
+  for(int n=1;n<=3;++n){
+    const int r=n*3;
+    uint16_t c=bars<0||bars>=n?color:uiBorder();
+    tft.drawLine(x-r,16-2*n,x-n,16-3*n,c);
+    tft.drawFastHLine(x-n,16-3*n,2*n+1,c);
+    tft.drawLine(x+n,16-3*n,x+r,16-2*n,c);
+  }
+  tft.fillCircle(x,18,1,color);
 }
 static uint8_t tftBatteryPercent=0;
 static bool tftBatteryValid=false;
@@ -1504,13 +1507,23 @@ static int8_t shownBatteryPercent=-1;
 static bool shownBatteryValid=false;
 static bool tftBatteryLow=false,tftBatteryCritical=false;
 bool updateTftBatteryLevel();
-void drawBatteryGlyph(uint16_t color){
-  tft.drawRoundRect(288,10,22,13,3,color);tft.fillRect(310,14,3,5,color);
-  tft.fillRect(290,12,18,9,uiHeader());
-  if(tftBatteryValid){uint8_t w=(uint8_t)((tftBatteryPercent*18U+50U)/100U);
-    if(w>0)tft.fillRect(290,13,w,7,uiColor(tftBatteryCritical?RED:tftBatteryLow?YELLOW:GREEN));}
-  if(tftBatteryValid&&batteryChargeState==1){tft.drawLine(301,19,301,13,uiColor(YELLOW));
-    tft.drawLine(301,13,298,16,uiColor(YELLOW));tft.drawLine(301,13,304,16,uiColor(YELLOW));}
+static void drawPhoneBattery136(){
+  const uint16_t bg=uiHeader();
+  const uint16_t ink=uiColor(!tftBatteryValid?GRAY:tftBatteryCritical?RED:tftBatteryLow?YELLOW:GREEN);
+  tft.fillRect(249,1,69,20,bg);
+  char pct[8]="--%";
+  if(tftBatteryValid)snprintf(pct,sizeof(pct),"%u%%",(unsigned)tftBatteryPercent);
+  tft.setTextSize(1);tft.setTextColor(tftBatteryLow||tftBatteryCritical?ink:uiText(),bg);
+  tft.setCursor(281-6*(int)strlen(pct),8);tft.print(pct);
+  tft.drawRoundRect(286,5,24,13,3,uiText());
+  tft.fillRect(311,9,2,5,uiMuted());
+  if(!tftBatteryValid)return;
+  const int w=(tftBatteryPercent*20U+50U)/100U;
+  if(w)tft.fillRect(288,7,w,9,ink);
+  if(batteryChargeState==1){
+    const uint16_t c=w>13?bg:uiText();
+    tft.drawLine(298,8,295,12,c);tft.drawFastHLine(295,12,6,c);tft.drawLine(300,12,297,15,c);
+  }
 }
 bool usableStaAddress(const IPAddress &ip){
   if(ip[0]==0&&ip[1]==0&&ip[2]==0&&ip[3]==0)return false;
@@ -1535,42 +1548,86 @@ int8_t currentTopAlertState(){
   }
   return level;
 }
+static int tftMinute136(time_t epoch,int utcQuarter){
+  if(epoch<1700000000||utcQuarter<-48||utcQuarter>56)return -1;
+  return (int)(((int64_t)epoch/60+utcQuarter*15)%1440);
+}
 void drawTopStatusBar(bool force){
-  unsigned long now=millis();bool batteryChanged=updateTftBatteryLevel();
-  int8_t a=currentTopAlertState();
-  uint8_t readySensors=0,expectedSensors=0;
-  for(uint8_t ch=0;ch<3;ch++) if(channelMonitored(ch)){++expectedSensors;if(channelFound(ch) && channelReadOk(ch) && validTemperature(channelTemperature(ch))) ++readySensors;}
-  if(a==2 && screenCfg.blinkAlarm && now-lastAlertBlinkAt>=430UL){lastAlertBlinkAt=now;alertBlinkOn=!alertBlinkOn;}
-  else if(a!=2 || !screenCfg.blinkAlarm)alertBlinkOn=true;
-  if(!force&&!batteryChanged&&now-lastTopBarRefresh<300UL)return;
+  static int oldMinute=-2,oldBars=-9;
+  const uint32_t now=millis();
+  if(!force&&!titleChanged&&now-lastTopBarRefresh<300U)return;
   lastTopBarRefresh=now;
-  IPAddress sta=WiFi.localIP();
-  IPAddress addr(0,0,0,0);
-  int8_t network=0;
-  if(usableStaAddress(sta)){network=2;addr=sta;}
-  else if(wifiAPEnabled){network=1;addr=WiFi.softAPIP();}
-  char ip[20]={0};
+  const bool batteryChanged=updateTftBatteryLevel();
+  const uint16_t bg=uiHeader();
+  if(force){
+    tft.fillRect(0,0,320,40,bg);
+    tft.drawFastHLine(0,39,320,uiBorder());
+  }
+  const int minute=tftMinute136(time(nullptr),tftNight.utcQuarter);
+  if(force||minute!=oldMinute){
+    char label[8]="--:--";
+    if(minute>=0)snprintf(label,sizeof(label),"%02d:%02d",minute/60,minute%60);
+    tft.setTextSize(2);tft.setTextColor(uiText(),bg);tft.setCursor(9,4);tft.print(label);tft.setTextSize(1);
+    oldMinute=minute;
+  }
+  if(force||titleChanged){
+    tft.fillRect(73,1,148,20,bg);
+    uiLabel(81,16,136,customTitle,uiAccent(),bg);
+    titleChanged=false;
+  }
+  const IPAddress sta=WiFi.localIP();
+  const int network=WiFi.status()==WL_CONNECTED&&usableStaAddress(sta)?2:wifiAPEnabled?1:0;
+  const IPAddress addr=network==2?sta:WiFi.softAPIP();
+  char ip[20]={};
   if(network)snprintf(ip,sizeof(ip),"%u.%u.%u.%u",addr[0],addr[1],addr[2],addr[3]);
-  if(!force&&!titleChanged&&!batteryChanged&&shownWifiState==network&&shownAlertState==a&&
-     shownTopReadySensors==(int8_t)readySensors&&shownTopExpectedSensors==(int8_t)expectedSensors&&
-     shownAlertBlinkOn==alertBlinkOn&&strcmp(shownTopIp,ip)==0)return;
-  uint16_t bg=uiHeader();tft.fillRect(0,0,320,35,bg);tft.drawFastHLine(0,35,320,uiBorder());
-  int labelX=11;
-  if(screenCfg.showWifi){drawWifiGlyph(uiColor(network==2?GREEN:network==1?ORANGE:GRAY));labelX=31;}
-  titleChanged=false; uiLabel(labelX,15,170-labelX,customTitle,uiAccent(),bg);
-  if(screenCfg.showIp&&network){tft.setTextSize(1);tft.setTextColor(uiText(),bg);tft.setCursor(labelX,22);tft.print(ip);}
-  else if(screenCfg.showWifi){uiLabel(labelX,30,170-labelX,network==2?"СЕТЬ ПОДКЛЮЧЕНА":network==1?"ТОЧКА ДОСТУПА":"НЕТ СЕТИ",uiMuted(),bg);}
-  // Короткий статус датчиков занимает пустую часть правой половины строки.
-  // Показываем только датчики со свежим чтением, резервный канал не считается.
-  char readyLabel[16];snprintf(readyLabel,sizeof(readyLabel),"%u/%u",(unsigned)readySensors,(unsigned)expectedSensors);
-  uint16_t readyColor=!expectedSensors?uiMuted():readySensors==expectedSensors?uiAccent():uiColor(ORANGE);
-  tft.drawRoundRect(181,8,7,16,3,readyColor);tft.fillCircle(184,25,4,readyColor);tft.drawFastVLine(184,13,12,readyColor);
-  uiLabel(196,23,51,readyLabel,readyColor,bg);
-  uint16_t alertColor=uiColor(a==2?RED:a==1?ORANGE:GREEN);
-  if(a!=2||alertBlinkOn)drawShieldGlyph(screenCfg.showBattery?263:295,17,alertColor);
-  if(screenCfg.showBattery){drawBatteryGlyph(uiMuted());char pct[8];if(tftBatteryValid)snprintf(pct,sizeof(pct),"%u%%",(unsigned)tftBatteryPercent);else snprintf(pct,sizeof(pct),"--%%");tft.setTextSize(1);tft.setTextColor(uiColor(tftBatteryCritical?RED:tftBatteryLow?YELLOW:WHITE),bg);tft.setCursor(287,25);tft.print(pct);}
-  strncpy(shownTopIp,ip,sizeof(shownTopIp)-1);shownTopIp[sizeof(shownTopIp)-1]='\0';
-  shownWifiState=network;shownAlertState=a;shownAlertBlinkOn=alertBlinkOn;shownTopReadySensors=(int8_t)readySensors;shownTopExpectedSensors=(int8_t)expectedSensors;
+  if(force||shownWifiState!=network||strcmp(shownTopIp,ip)!=0){
+    // 18 ASCII characters at 6 px each, including "IP " and a full IPv4.
+    tft.fillRect(6,22,145,16,bg);
+    if(screenCfg.showIp&&network){
+      char full[24];snprintf(full,sizeof(full),"IP %s",ip);
+      u8g2.setFont(u8g2_font_6x12_t_cyrillic);
+      russianText(9,34,full,uiText(),bg);applyDisplayFont();
+    }else if(screenCfg.showWifi||screenCfg.showIp){
+      uiLabel(9,34,138,network==2?"Wi-Fi":network==1?"ТОЧКА ДОСТУПА":"НЕТ СЕТИ",uiMuted(),bg);
+    }
+    strcpy(shownTopIp,ip);shownWifiState=network;
+  }
+  if(screenCfg.showWifi){
+    const int r=network==2?WiFi.RSSI():0;
+    const int bars=network==1?-1:network==0?0:r>=-60?3:r>=-75?2:1;
+    if(force||bars!=oldBars){drawPhoneWifi136(bars);oldBars=bars;}
+  }
+  if(screenCfg.showBattery&&(force||batteryChanged))drawPhoneBattery136();
+  uint8_t ready=0,total=0;
+  for(uint8_t ch=0;ch<3;ch++)if(channelMonitored(ch)){
+    ++total;
+    if(channelFound(ch)&&channelReadOk(ch)&&!sensorLink112[ch].stale&&validTemperature(channelTemperature(ch)))++ready;
+  }
+  const int8_t a=currentTopAlertState();
+  if(force||ready!=shownTopReadySensors||total!=shownTopExpectedSensors||shownAlertState!=a){
+    char summary[36];
+    snprintf(summary,sizeof(summary),"%s %u/%u",a==2?"АВАРИЯ":a==1?"ВНИМАНИЕ":"ДАТЧИКИ",ready,total);
+    tft.fillRect(154,22,135,16,bg);
+    uint16_t ink=a==2?uiColor(RED):a==1||ready<total?uiColor(ORANGE):total?uiAccent():uiMuted();
+    u8g2.setFont(u8g2_font_6x12_t_cyrillic);
+    russianText(286-u8g2.getUTF8Width(summary),34,summary,ink,bg);applyDisplayFont();
+    shownTopReadySensors=ready;shownTopExpectedSensors=total;
+  }
+  if(a==2&&screenCfg.blinkAlarm){
+    if(now-lastAlertBlinkAt>=430U){lastAlertBlinkAt=now;alertBlinkOn=!alertBlinkOn;}
+  }else alertBlinkOn=true;
+  if(force||shownAlertState!=a||shownAlertBlinkOn!=alertBlinkOn){
+    const uint16_t c=uiColor(a==2?RED:a==1?ORANGE:GREEN);
+    tft.fillRect(294,21,19,17,bg);
+    if(alertBlinkOn){
+      tft.drawLine(297,25,303,23,c);tft.drawLine(303,23,309,25,c);
+      tft.drawFastVLine(297,25,6,c);tft.drawFastVLine(309,25,6,c);
+      tft.drawLine(297,31,303,36,c);tft.drawLine(309,31,303,36,c);
+      if(a){tft.drawFastVLine(303,26,4,c);tft.drawPixel(303,32,c);}
+      else{tft.drawLine(300,29,302,31,c);tft.drawLine(302,31,306,27,c);}
+    }
+    shownAlertState=a;shownAlertBlinkOn=alertBlinkOn;
+  }
 }
 CardBox visibleCards[3];
 uint8_t currentMap[3]={255,255,255},currentCount=0;
@@ -1714,11 +1771,15 @@ static void compactCard113(uint8_t index,uint8_t ch){
 void drawMainStatus(){
   MenuRenderScope _menuPaint;
   if(tftHardwareActive113.model==1){tftSmall113.fillRect(0,110,160,18,uiBg());tftSmall113.drawFastHLine(2,110,156,uiBorder());compactLabel113(3,123,screenCfg.showTimer?98:154,processModes[cfg.processMode],cfg.processMode?uiAccent():uiMuted(),uiBg());shownTimerSecond=0xFFFFFFFFUL;return;}
-  uint16_t bg=uiBg();tft.fillRect(0,202,320,38,bg);
-  tft.drawFastHLine(10,203,300,uiBorder());
-  uiLabel(12,220,150,processModes[cfg.processMode],cfg.processMode?uiAccent():uiMuted(),bg);
-  if(screenCfg.showTimer)uiLabel(194,219,50,"ТАЙМЕР",uiMuted(),bg);
-  uiLabel(12,235,285,"Нажмите энкодер — открыть меню",uiMuted(),bg);
+  const uint16_t bg=uiHeader(),ink=cfg.processMode?uiAccent():uiMuted();
+  tft.fillRect(0,202,320,38,bg);
+  tft.drawFastHLine(0,202,320,uiBorder());
+  tft.fillCircle(14,221,4,ink);
+  uiLabel(27,226,screenCfg.showTimer?134:278,processModes[cfg.processMode],uiText(),bg);
+  if(screenCfg.showTimer){
+    tft.drawCircle(181,222,7,uiMuted());tft.drawFastHLine(179,212,5,uiMuted());
+    tft.drawFastVLine(181,217,5,uiMuted());tft.drawLine(181,222,184,224,uiMuted());
+  }
   shownTimerSecond=0xFFFFFFFFUL;
 }
 void drawMainTimer(){
@@ -1729,8 +1790,12 @@ void drawMainTimer(){
   shownTimerSecond=seconds;
   char buf[20];snprintf(buf,sizeof(buf),"%02lu:%02lu:%02lu",seconds/3600UL,(seconds/60UL)%60UL,seconds%60UL);
   if(tftHardwareActive113.model==1){tftSmall113.fillRect(105,112,55,16,uiBg());compactLabel113(106,123,54,buf,uiText(),uiBg());return;}
-  tft.fillRect(245,207,74,15,uiBg());
-  tft.setTextSize(1);tft.setTextColor(uiText(),uiBg());tft.setCursor(249,213);tft.print(buf);
+  const int len=(int)strlen(buf);
+  // Fixed right edge, including timers longer than 99 hours.
+  static int oldLen=0;
+  if(len!=oldLen){tft.fillRect(192,213,122,18,uiHeader());oldLen=len;}
+  tft.setTextSize(2);tft.setTextColor(uiText(),uiHeader());
+  tft.setCursor(312-len*12,214);tft.print(buf);tft.setTextSize(1);
 }
 void drawMainStatic(){
   MenuRenderScope _menuPaint;
@@ -2807,6 +2872,10 @@ static uint16_t smartBad107[3]={},smartEpisodes107[3]={},smartJumps107[3]={};
 static uint8_t smartMode107=0;
 static bool archiveFailed256=false;static uint32_t archiveSeq256=0;
 String buildStatusJson() {
+  // Measure before allocating the response. A status request should not count
+  // its own JSON buffer as application memory.
+  const uint32_t statusHeapFree=ESP.getFreeHeap();
+  const uint32_t statusHeapTotal=ESP.getHeapSize();
   unsigned long seconds = processElapsed / 1000UL;
   if (processTimerRunning) seconds += (millis() - processStarted) / 1000UL;
   char timer[20];
@@ -2835,8 +2904,9 @@ String buildStatusJson() {
   const int cpuHealth=healthCpuValue();
   json += F(",\"cpuLoad\":");if(cpuHealth>=0)json+=String(cpuHealth);else json+=F("null");
   json += F(",\"panelIp\":\"");json+=homeWifiConnectedNow()?WiFi.localIP().toString():wifiAPEnabled?WiFi.softAPIP().toString():String("");json+='"';
-  json += F(",\"heapFree\":"); json += ESP.getFreeHeap();
-  json += F(",\"heapTotal\":"); json += ESP.getHeapSize();
+  json += F(",\"heapFree\":"); json += statusHeapFree;
+  json += F(",\"heapTotal\":"); json += statusHeapTotal;
+  json += F(",\"telegramBusy\":"); json += tgBusy?F("true"):F("false");
   json += F(",\"wifiRssi\":"); if(homeWifiConnectedNow()) json += String(WiFi.RSSI()); else json += F("null");
   json += F(",\"wifiApEnabled\":"); json += wifiAPEnabled?F("true"):F("false");
   json += F(",\"ramLimited117\":");json+=ram117.limited?F("true"):F("false");
@@ -3032,8 +3102,11 @@ void handleHistoryRequest() {
   webServer.send(200, "application/json; charset=utf-8", "");
   char chunk[1024];
   // Offset aligns this boot's event seconds with restored history clock.
-  size_t used = (size_t)snprintf(chunk, sizeof(chunk), "{\"eventOffset\":%lu,\"points\":[",
-                                (unsigned long)(nowSeconds - historySampleMs/1000UL));
+  const time_t epoch=time(nullptr);
+  size_t used = (size_t)snprintf(chunk,sizeof(chunk),
+    "{\"eventOffset\":%lu,\"historyNow\":%lu,\"bootStart\":%lu,\"epochNow\":%lu,\"points\":[",
+    (unsigned long)(nowSeconds-historySampleMs/1000UL),(unsigned long)nowSeconds,
+    (unsigned long)historyClockOffset,(unsigned long)(epoch>1700000000&&epoch<4102444800LL?epoch:0));
   bool first = true;
 
   for (uint16_t n = 0; n < count; ++n) {
@@ -3709,9 +3782,9 @@ static void uiBegin282(){
   slot->bodyLen=!slot->cached?sizeof(DISTILLER_PRO_WEB_PAGE_GZIP):0;
   int n;
   if(slot->cached){
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.34\r\n\r\n",DISTILLER_WEB_ETAG);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.36\r\n\r\n",DISTILLER_WEB_ETAG);
   }else{
-    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.34\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
+    n=snprintf(slot->header,sizeof(slot->header),"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store, max-age=0, must-revalidate\r\nVary: Accept-Encoding\r\nETag: %s\r\nX-Web-UI-Version: V1.1.36\r\nX-Web-UI-Variant: gzip-only\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n",DISTILLER_WEB_ETAG,(unsigned long)slot->bodyLen);
   }
   if(n<=0||size_t(n)>=sizeof(slot->header)){slot->client=WiFiClient();return;}
   slot->headerLen=size_t(n);slot->cursor.begin(millis());slot->active=true;
@@ -4220,7 +4293,7 @@ void setup() {
   const esp_reset_reason_t reset=esp_reset_reason();
   const bool crash=reset==ESP_RST_PANIC||reset==ESP_RST_INT_WDT||reset==ESP_RST_TASK_WDT||reset==ESP_RST_WDT;
   const uint32_t previousStage=(bootTraceMagic==BOOT_TRACE_MAGIC)?bootTraceStage:0;previousStage117=previousStage;resetCode117=(uint8_t)reset;recordBoot117(resetCode117,previousStage);
-  Serial.printf("DISTILLER PRO V1.1.34 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
+  Serial.printf("DISTILLER PRO V1.1.36 boot; reset=%d; previous stage=%lu\n",(int)reset,(unsigned long)previousStage);
   bootStage(1,"AP only");
   const bool radioOnly=reset==ESP_RST_SW && radioTestRequest==RADIO_TEST_MAGIC;
   radioTestRequest=0;

@@ -11,7 +11,7 @@ mock+='''
 
 const prevOtaFetch134=window.fetch;
 let remote={schema:1,project:'DISTILLER PRO',board:'ESP32-C3',channel:'stable',
- version:'1.1.34',file:'DISTILLER-PRO-V1.1.34-C3.bin',sha256:'b'.repeat(64),size:1819408};
+ version:'1.1.36',file:'DISTILLER-PRO-V1.1.36-C3.bin',sha256:'b'.repeat(64),size:1819408};
 let offline=false,manifestCalls=0,unexpectedWrites=0;
 let manualOta125={capacity:1966080,idle:true,version:'V1.1.21-C3',powerOk:true,powerFresh:true,networkOwner:0,storageReady:true,bootId:123},manualUploads125=0;window.XMLHttpRequest=class{constructor(){this.upload={};}open(m,u){if(m!=='POST'||u!=='/api/ota')throw Error('wrong upload');}setRequestHeader(){}send(body){manualUploads125++;this.status=200;this.responseText=JSON.stringify({ok:true});this.onload();}};
 window.fetch=async (url,options={})=>{
@@ -25,7 +25,7 @@ window.fetch=async (url,options={})=>{
 };
 '''
 with sync_playwright() as pw:
-    browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH','/usr/lib/chromium/chromium'),headless=True,args=['--no-sandbox'])
+    browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'),headless=True,args=['--no-sandbox'])
     for w in [320,390,1280]:
         page=browser.new_page(viewport={'width':w,'height':844},has_touch=w<=390,is_mobile=w<=390)
         errors=[];page.on('pageerror',lambda e: errors.append(str(e)));dialogs=[];page.on('dialog',lambda d:(dialogs.append(d.message),d.accept()))
@@ -42,7 +42,7 @@ with sync_playwright() as pw:
             assert page.locator('#onlineInstall').is_disabled()
         page.evaluate("()=> $('onlineCheck').onclick()")
         assert page.locator('#onlineInstall').is_enabled()
-        page.evaluate("manualOta125.version='V1.1.34-C3';onlineRefresh30()")
+        page.evaluate("manualOta125.version='V1.1.36-C3';onlineRefresh30()")
         page.wait_for_function("!apiPending&&$('onlineInstall').disabled")
         assert page.evaluate('manualUploads125===0 && unexpectedWrites===0')
         page.evaluate("manualOta125.version='V1.1.21-C3'")
