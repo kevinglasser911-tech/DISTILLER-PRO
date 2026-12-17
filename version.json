@@ -1,10 +1,10 @@
 {
   "project": "DISTILLER PRO",
   "board": "ESP32-C3",
-  "version": "1.1.34",
+  "version": "1.1.36",
   "channel": "stable",
   "available": true,
-  "firmware": "https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.34/DISTILLER_Pro.ino.bin",
-  "sha256": "974c466eede90c0142fea94347cbc73c78a0260cd9d5d0a62378f0df64c8890c",
-  "changelog": "Тревоги в меню TFT, защита от перезаписи настроек, контроль свежести графиков, настройка карточек и поиск по-русски."
+  "firmware": "https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/download/V1.1.36/DISTILLER_Pro.ino.bin",
+  "sha256": "7212683d747e4afad72a7d383e2883552621d65e4280da0610cd04cf1731b040",
+  "changelog": "На TFT 320×240 видны часы, IP, Wi-Fi и заряд. График показывает местное время и давность измерения. Telegram повторно использует соединение при опросе."
 }
