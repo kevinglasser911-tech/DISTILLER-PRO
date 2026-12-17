@@ -1,0 +1,157 @@
+name: Check public V1.1.36 files and OTA from V1.1.34
+on:
+  push:
+    branches: ['ops/dispatch-v1.1.36']
+    paths: ['.github/workflows/verify-v136.yml']
+permissions:
+  contents: read
+jobs:
+  public:
+    if: github.repository == 'kevinglasser911-tech/DISTILLER-PRO'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - name: Verify the public release, OTA, USB and demo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          from pathlib import Path
+          import hashlib, json, zipfile, io, re, zlib, subprocess, time
+          from urllib.request import urlopen
+          project='kevinglasser911-tech/DISTILLER-PRO'
+          base='https://github.com/'+project+'/releases/'
+          pages='https://kevinglasser911-tech.github.io/DISTILLER-PRO/'
+          source='https://raw.githubusercontent.com/'+project+'/'
+          app='DISTILLER_Pro.ino.bin'
+          factory='DISTILLER_Pro.factory.bin'
+          tag='V1.1.36'
+          merge='d4feb8d6f5cdab3136d2e77046e81a1604a692cd'
+          def get(url):
+              for attempt in range(4):
+                  try:
+                      with urlopen(url, timeout=50) as r:
+                          return r.read()
+                  except OSError:
+                      if attempt==3: raise
+                      time.sleep(6)
+          def sha(b):
+              return hashlib.sha256(b).hexdigest()
+          r=json.loads(subprocess.check_output(['gh','api','repos/'+project+'/releases/latest']))
+          assert r['tag_name']==tag and not r['draft'] and not r['prerelease'] and r['target_commitish']==merge
+          files={}
+          src='DISTILLER_PRO_V1_1_36_SOURCE.zip'
+          assert {a['name'] for a in r['assets']}=={app,factory,src,'BUILD-INFO.txt','SHA256SUMS.txt'}
+          for asset in r['assets']:
+              name=asset['name']
+              data=get(base+'download/'+tag+'/'+name)
+              assert asset['size']==len(data) and asset['digest']=='sha256:'+sha(data)
+              files[name]=data
+              print('SHA256 OK',name,len(data),sha(data),flush=True)
+          for line in files['SHA256SUMS.txt'].decode().splitlines():
+              digest,name=line.split()
+              assert digest==sha(files[name])
+          assert merge.encode() in files['BUILD-INFO.txt']
+          image=files[app]
+          assert image==get(base+'latest/download/'+app)
+          assert image[0]==233 and image[12:14]==bytes([5,0]) and 32768<len(image)<=1966080
+          assert hashlib.sha256(image[:-32]).digest()==image[-32:]
+          assert re.findall(rb'DISTILLER_FW_VERSION:(V[^\0]+)\0',image)==[b'V1.1.36-C3']
+          assert len(files[factory])==4194304 and files[factory][65536:65536+len(image)]==image
+          with zipfile.ZipFile(io.BytesIO(files[src])) as z:
+              assert z.testzip() is None
+              site=z.read('docs/index.html')
+              demo=z.read('docs/demo/index.html')
+              web=z.read('DISTILLER_Pro/web_source.html')
+              assert 'Стабильная V1.1.36'.encode() in web and 'Тестовая сборка'.encode() not in web
+              assert web==get(source+merge+'/DISTILLER_Pro/web_source.html')
+              gzips=0
+              for m in re.finditer(rb'\x1f\x8b\x08',image):
+                  try: gzips+=zlib.decompress(image[m.start():],31)==web
+                  except zlib.error: pass
+              assert gzips==1
+          print('PASS: C3, digest, version, source, embedded UI, factory, latest download',flush=True)
+          def current(path,predicate):
+              for n in range(13):
+                  b=get(path)
+                  if predicate(b): return b
+                  if n<12: time.sleep(10)
+              raise RuntimeError('Stale resource: '+path)
+          same=lambda data:json.loads(data).get('version')=='1.1.36'
+          v=json.loads(current(source+'main/version.json',same))
+          m=json.loads(current(pages+'ota/manifest.json',same))
+          assert m['schema']==1 and m['size']==len(image)
+          assert v['available'] and v['firmware']==base+'download/'+tag+'/'+app
+          for k in ['project','board','channel','changelog','sha256','version']: assert m[k]==v[k]
+          assert m['channel']=='stable' and m['board']=='ESP32-C3' and sha(image)==m['sha256']
+          assert m['file']=='DISTILLER-PRO-V1.1.36-C3.bin' and image==get(pages+'ota/'+m['file'])
+          print('PASS: public OTA manifest, version.json, GitHub release and OTA application match',flush=True)
+          catalog=json.loads(current(pages+'install/versions.json',lambda b:json.loads(b)['versions'][0]['tag']==tag))['versions']
+          assert [a['tag'] for a in catalog]==[tag,'V1.1.34','V1.1.22']
+          item=catalog[0]
+          assert item['bin']=='firmware/'+tag+'/'+factory and item['manifest']=='firmware/'+tag+'/manifest.json'
+          assert get(pages+'install/'+item['bin'])==files[factory] and sha(files[factory])==item['sha256']
+          manifest=json.loads(get(pages+'install/'+item['manifest']))
+          assert manifest['version']=='1.1.36' and manifest['builds']==[{'chipFamily':'ESP32-C3','parts':[{'path':factory,'offset':0}]}]
+          assert current(pages,lambda b:b==site)==site and current(pages+'demo/',lambda b:b==demo)==demo
+          print('PASS: USB installer, previous release and recovery catalog, website and demo',flush=True)
+          Path('approved.bin').write_bytes(image)
+      - name: Install browser test library
+        run: python3 -m pip install playwright==1.62.0
+      - name: Exercise public downloads from the previous web UI using a local simulated device
+        shell: python
+        run: |
+          from email.parser import BytesParser
+          from email.policy import default
+          from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+          import hashlib,threading,subprocess
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          old='aacd802cb5382fb3260d69cd701c0ce0edde31df'
+          url='https://raw.githubusercontent.com/kevinglasser911-tech/DISTILLER-PRO/'+old+'/'
+          def read(path):
+              return subprocess.check_output(['curl','-fsSL','--retry','3',url+path])
+          web=read('DISTILLER_Pro/web_source.html')
+          assert b'content="V1.1.34"' in web
+          api=read('docs/demo/index.html').decode().split('<script>',1)[1].split('</script>',1)[0]
+          init="""(()=>{const net=window.fetch.bind(window);
+          """+api+"""
+          const api=window.fetch;
+          window.fetch=(u,o)=>String(u).startsWith('/api/') ? api(u,o):net(u,o);
+          })()"""
+          expected=Path('approved.bin').read_bytes()
+          received=[]
+          class Controller(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  if self.path!='/':return self.send_error(404)
+                  self.send_response(200);self.send_header('Content-type','text/html; charset=utf-8');self.end_headers();self.wfile.write(web)
+              def do_POST(self):
+                  assert self.path=='/api/ota'
+                  body=self.rfile.read(int(self.headers['Content-Length']))
+                  msg=BytesParser(policy=default).parsebytes(b'Content-Type: '+self.headers['Content-Type'].encode()+b'\r\n\r\n'+body)
+                  files=[part.get_payload(decode=True) for part in msg.iter_parts()]
+                  received.append((self.headers,files))
+                  self.send_response(200);self.send_header('Content-type','application/json');self.end_headers();self.wfile.write(b'{"ok":true}')
+          with ThreadingHTTPServer(('127.0.0.1',0),Controller) as server,sync_playwright() as pw:
+              threading.Thread(target=server.serve_forever,daemon=True).start()
+              b=pw.chromium.launch(channel='chrome',headless=True,args=['--disable-gpu'])
+              p=b.new_page(viewport={'width':390,'height':844})
+              p.on('requestfailed',lambda r:print('FAILED',r.url,r.failure))
+              p.on('pageerror',lambda e: print('ERROR',e))
+              p.on('dialog',lambda a:a.accept())
+              p.add_init_script(script=init)
+              p.goto('http://127.0.0.1:%s/'%server.server_port)
+              p.evaluate("()=>{document.querySelector('.nav [data-page=settings]').click();showSetting(9)}")
+              p.evaluate("()=> $('onlineCheck').onclick()")
+              print(p.locator('#onlineInstalled').inner_text(),p.locator('#onlineNotice').inner_text())
+              assert p.locator('#onlineInstall').is_enabled()
+              p.evaluate("()=> $('onlineInstall').onclick()")
+              print(p.locator('#onlineNotice').inner_text())
+              assert len(received)==1
+              headers,files=received[0]
+              assert files==[expected] and headers['X-OTA-Version']=='V1.1.36-C3'
+              assert headers['X-OTA-SHA256']==hashlib.sha256(expected).hexdigest()
+              assert int(headers['X-OTA-Size'])==len(expected)
+              print('PASS: V1.1.34 UI fetched V1.1.36 over public OTA and submitted exact bytes and SHA-256 to a simulated controller')
+              b.close()
+              server.shutdown()
