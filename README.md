@@ -25,7 +25,7 @@
 
 <img src="docs/images/tft-v136.png" width="400" alt="Предпросмотр экрана 320×240 с часами и примером адреса">
 
-[Что изменилось и как обновить контроллер](RELEASE_V1.1.36.md) · [Последний стабильный OTA BIN](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/latest/download/DISTILLER_Pro.ino.bin) · [Полный USB BIN](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/latest/download/DISTILLER_Pro.factory.bin) · [Home Assistant 0.2.2](https://github.com/kevinglasser911-tech/DISTILLER-PRO-HA/releases/tag/v0.2.2)
+[Что изменилось и как обновить контроллер](RELEASE_V1.1.36.md) · [Последний стабильный OTA BIN](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/latest/download/DISTILLER_Pro.ino.bin) · [Полный USB BIN](https://github.com/kevinglasser911-tech/DISTILLER-PRO/releases/latest/download/DISTILLER_Pro.factory.bin) · [Актуальный релиз Home Assistant](https://github.com/kevinglasser911-tech/DISTILLER-PRO-HA/releases/latest)
 
 **Уже установлена тестовая V1.1.36?** У стабильной сборки тот же номер. Откройте «Настройки → Система → Обновление → Установка из файла (.bin)» и выберите стабильный `DISTILLER_Pro.ino.bin`.
 
@@ -298,7 +298,7 @@
 <details>
 <summary><b>🏠 Подключение Home Assistant</b></summary>
 
-В контроллере: «Настройки → Интеграции → Home Assistant». Включите локальный API, скопируйте IP и ключ. В Home Assistant → Marketplace → Добавить по ссылке на GitHub вставьте `https://github.com/kevinglasser911-tech/DISTILLER-PRO-HA`, тип «Интеграция». В HACS используйте «Пользовательские репозитории» → Integration. Установите DISTILLER PRO 0.2.2, перезапустите HA при необходимости, затем «Устройства и службы → Добавить интеграцию» и введите IP и ключ. Опрос каждые 15 секунд, только мониторинг. MQTT не требуется. [Инструкция и интеграция](https://github.com/kevinglasser911-tech/DISTILLER-PRO-HA).
+В контроллере: «Настройки → Интеграции → Home Assistant». Включите локальный API, скопируйте IP и ключ. В Home Assistant → Marketplace → Добавить по ссылке на GitHub вставьте `https://github.com/kevinglasser911-tech/DISTILLER-PRO-HA`, тип «Интеграция». В HACS используйте «Пользовательские репозитории» → Integration. Установите актуальную версию интеграции DISTILLER PRO и перезапустите Home Assistant, затем «Устройства и службы → Добавить интеграцию» и введите IP и ключ. Опрос каждые 15 секунд, только мониторинг. MQTT не требуется. [Инструкция и интеграция](https://github.com/kevinglasser911-tech/DISTILLER-PRO-HA).
 
 </details>
 
